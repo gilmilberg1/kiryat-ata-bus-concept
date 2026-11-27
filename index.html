@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>קו 80 / 80א — קונספט</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="styles.css?v=5">
+</head>
+<body>
+  <div id="map" dir="ltr"></div>
+
+  <header class="topbar">
+    <div class="seg" role="tablist" aria-label="בחירת קו">
+      <button data-filter="80" class="seg-btn">80</button>
+      <button data-filter="80א" class="seg-btn">80א</button>
+      <button data-filter="both" class="seg-btn is-on">שניהם</button>
+    </div>
+    <div class="topbar-end">
+      <button id="clock" class="clock" title="שינוי מהירות הדגמה">
+        <span class="clock-dot"></span><span id="clockTime">07:50</span><span id="clockSpeed" class="clock-speed">×10</span>
+      </button>
+      <button id="btnView" class="icon-btn" title="התאמת תצוגה" aria-expanded="false" aria-controls="viewPop">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14 4v16"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="viewPop" class="view-pop" hidden>
+    <div class="vp-title">איפה תופיע רשימת התחנות</div>
+    <div class="vp-opts" data-pref="layout">
+      <button data-val="auto"><i class="lp lp-auto"></i>אוטומטי</button>
+      <button data-val="bottom"><i class="lp lp-bottom"></i>למטה</button>
+      <button data-val="right"><i class="lp lp-right"></i>ימין</button>
+      <button data-val="left"><i class="lp lp-left"></i>שמאל</button>
+    </div>
+    <div class="vp-title">גודל תצוגה <small>(בטלפון)</small></div>
+    <div class="vp-opts" data-pref="density">
+      <button data-val="normal"><b class="dz dz-1">א</b>רגיל</button>
+      <button data-val="compact"><b class="dz dz-2">א</b>קומפקטי</button>
+      <button data-val="mini"><b class="dz dz-3">א</b>מיני</button>
+    </div>
+    <p class="vp-note">"אוטומטי": למטה כשהטלפון עומד, בצד כשהוא שוכב או במחשב.</p>
+  </div>
+
+  <div class="fabs">
+    <button id="fabFollow" class="fab" title="עקוב אחרי האוטובוס" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M12 2l7 19-7-4-7 4z"/></svg>
+    </button>
+    <button id="fabFit" class="fab" title="הצג את כל המסלול">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </div>
+
+  <section id="sheet" class="sheet">
+    <div id="sheetGrab" class="sheet-grab">
+      <div class="handle"></div>
+      <div id="mineCards"></div>
+    </div>
+    <div id="sheetBody" class="sheet-body"></div>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
+  <script src="routes.js?v=5"></script>
+  <script src="app.js?v=5"></script>
+</body>
+</html>
