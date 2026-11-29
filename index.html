@@ -3,23 +3,35 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#ffffff">
-  <title>קו 80 / 80א — קונספט</title>
+  <meta name="theme-color" content="#0f172a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>מתי לצאת לאוטובוס · קרית אתא</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
+  <div id="splash" class="splash">
+    <div class="sp-card">
+      <div class="sp-logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M7 2h10a3 3 0 0 1 3 3v11.5a1.5 1.5 0 0 1-1 1.41V20a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1.5H8V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-2.09a1.5 1.5 0 0 1-1-1.41V5a3 3 0 0 1 3-3zM6.5 5.5v5.5h11V5.5zM8 13.5a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm8 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5z"/></svg></div>
+      <h1>מתי לצאת לאוטובוס</h1>
+      <p>קווים 80 · 80א · 21 בקרית אתא</p>
+      <button class="sp-go">התחלה</button>
+      <p class="sp-ios" hidden>באייפון: שיתוף ← "הוסף למסך הבית" לחוויה במסך מלא</p>
+    </div>
+  </div>
+  <button id="fsPill" class="fs-pill" hidden>⤢ חזרה למסך מלא</button>
   <div id="map" dir="ltr"></div>
 
   <header class="topbar">
-    <div class="seg" role="tablist" aria-label="בחירת קו">
-      <button data-filter="80" class="seg-btn">80</button>
-      <button data-filter="80א" class="seg-btn">80א</button>
-      <button data-filter="both" class="seg-btn is-on">שניהם</button>
-    </div>
+    <div class="seg" id="lineSeg" role="tablist" aria-label="בחירת קו"></div>
     <div class="topbar-end">
       <button id="clock" class="clock" title="שינוי מהירות הדגמה">
         <span class="clock-dot"></span><span id="clockTime">07:50</span><span id="clockSpeed" class="clock-speed">×10</span>
@@ -45,6 +57,7 @@
       <button data-val="mini"><b class="dz dz-3">א</b>מיני</button>
     </div>
     <p class="vp-note">"אוטומטי": למטה כשהטלפון עומד, בצד כשהוא שוכב או במחשב.</p>
+    <button id="fsExit" class="hold-btn"><span>יציאה ממסך מלא</span><small>לחיצה ארוכה</small></button>
   </div>
 
   <div class="fabs">
@@ -69,7 +82,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
-  <script src="routes.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="data.js?v=8"></script>
+  <script src="live.js?v=8"></script>
 </body>
 </html>
