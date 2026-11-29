@@ -697,10 +697,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }
   function switchContext() {
     state.lastTone = null; state.picking = false;
-    document.querySelectorAll("#lineSeg .seg-btn").forEach(b => {
-      b.classList.toggle("is-on", state.lines.includes(b.dataset.line));
-      b.classList.toggle("is-primary", b.dataset.line === state.primary);
-    });
+    renderLinesUi();
     buildRoutes();
     buildSheet();
     drawMe();
@@ -1015,8 +1012,44 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }
 
   const seg = document.getElementById("lineSeg");
-  seg.innerHTML = DATA.lines.map(l => `<button data-line="${l.id}" class="seg-btn" style="--c:${l.color}" aria-pressed="false"><i></i>${l.id}</button>`).join("");
-  seg.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", () => toggleLine(b.dataset.line)));
+  seg.removeAttribute("role");
+  seg.innerHTML = `<button class="lines-btn" aria-haspopup="true" aria-expanded="false" aria-label="בחירת קווים"><span class="lb-badges"></span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>`;
+  const linesBtn = seg.firstElementChild;
+  const linesPop = document.createElement("div");
+  linesPop.className = "view-pop lines-pop";
+  linesPop.hidden = true;
+  const ends = l => { const d = l.dirs.to || Object.values(l.dirs)[0]; return `${d.from.split("-")[0]} ↔ ${d.to.split("-")[0]}`; };
+  linesPop.innerHTML = `<div class="vp-title">אילו קווים להציג <small>(אפשר כמה)</small></div>
+    <div class="lp-grid">${DATA.lines.map(l => `<button data-line="${l.id}" style="--c:${l.color}" aria-pressed="false">
+      <b>${l.id}</b><span>${ends(l)}</span><i class="lp-check"></i></button>`).join("")}</div>
+    <p class="vp-note">בחלונית למטה בוחרים על איזה קו להתמקד.</p>`;
+  document.body.appendChild(linesPop);
+  function renderLinesUi() {
+    const ids = [state.primary].concat(state.lines.filter(x => x !== state.primary));
+    const shown = ids.slice(0, 3);
+    linesBtn.querySelector(".lb-badges").innerHTML = shown.map(id => `<b style="--c:${lineById(id).color}">${id}</b>`).join("")
+      + (ids.length > shown.length ? `<em>+${ids.length - shown.length}</em>` : "");
+    linesPop.querySelectorAll("[data-line]").forEach(b => {
+      const on = state.lines.includes(b.dataset.line);
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  }
+  const closeLines = () => { linesPop.hidden = true; linesBtn.setAttribute("aria-expanded", "false"); };
+  linesBtn.addEventListener("click", e => {
+    e.stopPropagation();
+    if (!linesPop.hidden) return closeLines();
+    closeSettings();
+    renderLinesUi();
+    linesPop.hidden = false;
+    linesBtn.setAttribute("aria-expanded", "true");
+  });
+  linesPop.addEventListener("click", e => {
+    e.stopPropagation();
+    const b = e.target.closest("[data-line]");
+    if (b) toggleLine(b.dataset.line);
+  });
+  document.addEventListener("click", () => { if (!linesPop.hidden) closeLines(); });
 
   const clockBtn = document.getElementById("clock");
   clockBtn.classList.toggle("is-live", !DEMO);
@@ -1067,7 +1100,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     if (el) el.scrollIntoView({ block: "nearest" });
   }
   const closeSettings = () => { viewPop.hidden = true; btnView.setAttribute("aria-expanded", "false"); };
-  btnView.addEventListener("click", e => { e.stopPropagation(); viewPop.hidden ? openSettings() : closeSettings(); });
+  btnView.addEventListener("click", e => { e.stopPropagation(); closeLines(); viewPop.hidden ? openSettings() : closeSettings(); });
   viewPop.addEventListener("click", e => {
     e.stopPropagation();
     const b = e.target.closest("button[data-val]");
