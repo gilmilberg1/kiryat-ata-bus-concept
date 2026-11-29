@@ -11,6 +11,7 @@
   const WALK_MS = 1.25;              // ~4.5 km/h, route factor applied separately
   const STRIDE = "https://open-bus-stride-api.hasadna.org.il";
   const POLL_MS = 30000;
+const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this recent; older fixes are ignored
 
   const BUS_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M7 2h10a3 3 0 0 1 3 3v11.5a1.5 1.5 0 0 1-1 1.41V20a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1.5H8V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-2.09a1.5 1.5 0 0 1-1-1.41V5a3 3 0 0 1 3-3zM6.5 5.5v5.5h11V5.5zM8 13.5a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm8 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5z"/></svg>`;
   const PERSON_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg>`;
@@ -162,14 +163,23 @@
     // A scheduled trip can have several buses (reinforcements), and GPS can show trips the stored timetable lacks.
     const deps = live ? [...new Set([...dir.departures, ...live.trips.keys()])].sort((a, b) => a - b) : dir.departures;
     const runs = deps.flatMap(dep => (live && live.trips.get(dep) || [null]).map(g => ({ dep, g })));
-    return runs.map(({ dep, g }) => {
+    const seenKeys = new Set();
+    return runs.flatMap(({ dep, g }) => {
+      // A bus that stopped reporting must not keep "driving" on the map.
+      if (g && t - g.rec > GPS_STALE) { if (!dir.departures.includes(dep)) return []; g = null; }
+      const key = g ? `${dep}|${g.id}` : `${dep}`;
+      if (seenKeys.has(key)) return [];
+      seenKeys.add(key);
       const delay = g ? g.delay : 0;
       const e = t - dep - delay;
       let lastIdx = -1;
       for (let j = 0; j < dir.off.length && dir.off[j] <= e; j++) lastIdx = j;
       const atIdx = lastIdx >= 0 && e - dir.off[lastIdx] < 20 ? lastIdx : null;
       const phase = e < 0 ? "waiting" : e > dir.dur + 20 ? "done" : atIdx != null ? "stop" : "moving";
-      return { dep, key: g ? `${dep}|${g.id}` : `${dep}`, delay, gps: g, e, d: distAtElapsed(dir, e), lastIdx, nextIdx: lastIdx + 1, atIdx, phase };
+      const age = g ? Math.max(0, t - g.rec) : null;
+      // Scheduled, should be well on its way, but no GPS while the feed works: it may not be running at all.
+      const unseen = !g && !DEMO && !!live && !live.error && e > 480 && phase !== "done";
+      return [{ dep, key, delay, gps: g, age, fresh: !!g && age <= GPS_FRESH, unseen, e, d: distAtElapsed(dir, e), lastIdx, nextIdx: lastIdx + 1, atIdx, phase }];
     });
   }
   const etaAt = (dir, trip, j, t) => trip.dep + trip.delay + dir.off[j] - t;
@@ -252,7 +262,9 @@
       state.gps.set(ref, { trips: prev ? prev.trips : new Map(), at: prev ? prev.at : 0, error: true });
     }
   }
-  const pollGps = () => DEMO ? Promise.resolve() : Promise.all(state.lines.map(id => pollOne(dirOf(lineById(id)))));
+  // Stride can take close to a minute; never stack a new poll on one still running.
+  let polling = null;
+  const pollGps = () => DEMO ? Promise.resolve() : polling || (polling = Promise.all(state.lines.map(id => pollOne(dirOf(lineById(id))))).finally(() => { polling = null; }));
 
   // ---------- Device location (only when the user asks for it) ----------
   let watchId = null;
@@ -566,7 +578,7 @@
     head.innerHTML = `<span style="color:${line.color}">קו ${line.id}</span><small>${dir.stops.length} תחנות${state.mode === "map" ? " · האוטובוס הבא לכל תחנה" : ""}</small>`;
     const legend = document.createElement("div");
     legend.className = "legend";
-    legend.innerHTML = `<span><i class="lg-live"></i>מיקום GPS אמיתי (מגיע באיחור של כמה דקות)</span><span><i class="lg-est"></i>הערכה לפי לוח הזמנים</span>`;
+    legend.innerHTML = `<span><i class="lg-live"></i>LIVE · GPS מ-4 הדקות האחרונות</span><span><i class="lg-stale"></i>GPS ישן (עד 12 דק׳)</span><span><i class="lg-est"></i>לפי לוח הזמנים בלבד</span>`;
     const wrap = document.createElement("div");
     wrap.className = "tl-wrap";
     wrap.style.setProperty("--c", line.color);
@@ -717,10 +729,13 @@
   const srcText = (trip, t) => {
     if (DEMO) return { live: false, txt: "מצב הדגמה · לפי לוח הזמנים" };
     if (trip && trip.gps) {
-      const lag = Math.max(0, t - trip.gps.rec), dl = trip.delay;
-      return { live: true, txt: `GPS אמיתי מלפני ${mins(lag)} דק׳ · ${dl > 90 ? `מאחר ${mins(dl)} דק׳` : dl < -90 ? `מקדים ${mins(-dl)} דק׳` : "בזמן"} · המיקום עכשיו מוערך` };
+      const dl = trip.delay, late = dl > 90 ? `מאחר ${mins(dl)} דק׳` : dl < -90 ? `מקדים ${mins(-dl)} דק׳` : "בזמן";
+      return trip.fresh
+        ? { cls: "live", badge: "LIVE", txt: `האוטובוס נקלט ב-GPS לפני ${mins(trip.age)} דק׳ · ${late}` }
+        : { cls: "stale", badge: "GPS ישן", txt: `המיקום האחרון התקבל לפני ${mins(trip.age)} דק׳ · ${late} · ייתכן שכבר לא מדויק` };
     }
-    return { live: false, txt: "האוטובוס עוד לא משדר GPS · הערכה לפי לוח הזמנים" };
+    if (trip && trip.unseen) return { cls: "none", badge: "לא מאותר", txt: "האוטובוס הזה לא משדר GPS — ייתכן שלא יצא. הזמן לפי לוח הזמנים בלבד" };
+    return { cls: "", badge: "לפי לו״ז", txt: trip && trip.phase === "waiting" ? "עוד לא יצא · הזמן לפי לוח הזמנים" : "אין GPS · הזמן לפי לוח הזמנים בלבד" };
   };
 
   function vehCallout(line, dir, trip, t) {
@@ -744,7 +759,7 @@
       r.aheadLine.setLatLngs(showProgress ? [p.ll].concat(dir.shape.slice(p.seg + 1)) : dir.shape);
       r.arrows.forEach(a => a.m.setOpacity(!showProgress || a.d > trip.d ? 1 : 0));
       r.trail.forEach((tl, k) => tl.setLatLngs(trip.phase === "moving" ? sliceRoute(dir, trip.d - 60 * (4 - k), trip.d - 60 * (3 - k)) : []));
-      r.gpsLink.setLatLngs(r.primary && trip.gps && isActive(trip) ? sliceRoute(dir, Math.min(trip.gps.d, trip.d), Math.max(trip.gps.d, trip.d)) : []);
+      r.gpsLink.setLatLngs([]);
       if (r.nextRing) {
         if (showProgress && trip.nextIdx < dir.stops.length && trip.phase !== "done") r.nextRing.setLatLng(stopLL(dir.stops[trip.nextIdx])).setOpacity(1);
         else r.nextRing.setOpacity(0);
@@ -776,7 +791,7 @@
         const e = etaAt(dir, d.trip, mi, t);
         txt = e > 0 ? fmtEta(e) : "כאן";
       } else {
-        const n = d.trips.filter(isActive).length;
+        const n = d.trips.filter(x => isActive(x) && !x.unseen).length;
         txt = n ? `${n} בדרך` : "אין בדרך";
       }
       const sp = b.querySelector("span");
@@ -806,7 +821,7 @@
         top = rowMid(a) + (rowMid(b) - rowMid(a)) * Math.max(0, Math.min(1, f));
       }
       chips[k].style.top = top + "px";
-      chips[k].classList.toggle("est", !trip.gps);
+      chips[k].classList.toggle("est", !trip.fresh);
     });
   }
 
@@ -823,8 +838,8 @@
       row.classList.toggle("next", !!trip && i === trip.nextIdx && trip.phase !== "done");
       const eta = trip ? etaAt(dir, trip, i, t) : 0;
       row.querySelector(".tl-eta").innerHTML = passed ? "✓"
-        : trip.atIdx === i ? `${trip.gps ? `<span class="rt"><i></i><i></i></span>` : ""}כאן`
-        : `${trip.gps ? `<span class="rt"><i></i><i></i></span>` : `<span class="est-ic">${CLOCK_SVG}</span>`}${fmtEta(eta)}<small>${fmtClock(t + eta)}</small>`;
+        : trip.atIdx === i ? `${trip.fresh ? `<span class="rt"><i></i><i></i></span>` : ""}כאן`
+        : `${trip.fresh ? `<span class="rt"><i></i><i></i></span>` : `<span class="est-ic">${CLOCK_SVG}</span>`}${fmtEta(eta)}<small>${fmtClock(t + eta)}</small>`;
     });
     passedToggle.hidden = passedCount < 2;
     passedToggle.textContent = state.showPassed ? "הסתר תחנות שעברו" : passedCount === 2 ? "תחנה אחת שעברה" : `${passedCount - 1} תחנות שעברו`;
@@ -836,20 +851,20 @@
     passedToggle.hidden = true;
     rows.forEach((row, i) => {
       let best = null, be = Infinity;
-      for (const x of d.trips) { const e = etaAt(dir, x, i, t); if (e > -20 && e < be) { be = e; best = x; } }
+      for (const x of d.trips) { if (x.unseen) continue; const e = etaAt(dir, x, i, t); if (e > -20 && e < be) { be = e; best = x; } }
       row.classList.remove("passed", "collapsed", "mine", "catch");
       row.classList.toggle("next", !!best && be < 90);
       row.querySelector(".tl-eta").innerHTML = !best ? "—"
-        : `${best.gps ? `<span class="rt"><i></i><i></i></span>` : `<span class="est-ic">${CLOCK_SVG}</span>`}${be > 5940 ? fmtClock(t + be) : fmtEta(be)}<small>${fmtClock(t + be)}</small>`;
+        : `${best.fresh ? `<span class="rt"><i></i><i></i></span>` : `<span class="est-ic">${CLOCK_SVG}</span>`}${be > 5940 ? fmtClock(t + be) : fmtEta(be)}<small>${fmtClock(t + be)}</small>`;
     });
-    const active = d.trips.filter(isActive);
+    const active = d.trips.filter(x => isActive(x) && !x.unseen);
     railChips(active);
     const stats = heroBox.querySelector(".mc-stats");
     if (stats) {
-      const live = active.filter(x => x.gps).length;
+      const live = active.filter(x => x.fresh).length;
       const nextDep = dir.departures.find(x => x > t);
       const s = active.length
-        ? `<span><b>${active.length}</b> אוטובוסים בדרך</span><span class="mc-live"><i class="lg-live"></i>${live} עם GPS</span><span><i class="lg-est"></i>${active.length - live} לפי לו״ז</span>`
+        ? `<span><b>${active.length}</b> אוטובוסים בדרך</span><span class="mc-live"><i class="lg-live"></i>${live} LIVE</span><span><i class="lg-est"></i>${active.length - live} לא בזמן אמת</span>`
         : `<span>אין כרגע אוטובוס בדרך</span>`;
       stats.innerHTML = s + (nextDep != null ? `<span>יציאה הבאה ${fmtClock(nextDep)}</span>` : `<span>אין עוד יציאות היום</span>`);
     }
@@ -899,8 +914,10 @@
 
     const src = srcText(trip, t), note = q(".live-note");
     note.hidden = d.tone === "gone" || d.tone === "pick";
-    note.classList.toggle("is-live", src.live);
-    q(".src-badge").textContent = src.live ? "LIVE" : "משוער";
+    note.classList.toggle("is-live", src.cls === "live");
+    note.classList.toggle("is-stale", src.cls === "stale");
+    note.classList.toggle("is-none", src.cls === "none");
+    q(".src-badge").textContent = src.badge;
     q(".live-text").textContent = src.txt;
 
     const loc = q(".loc-row"), p = myPoint();
@@ -925,7 +942,7 @@
       if (!d) continue;
       const primary = id === state.primary;
       const focusKey = d.trip ? d.trip.key : null;
-      const active = tripsFor(dir, t).filter(x => isActive(x) ||
+      const active = tripsFor(dir, t).filter(x => (isActive(x) && !x.unseen) ||
         (primary && state.mode === "plan" && x.key === focusKey && x.phase === "waiting" && -x.e < 1800));
       for (const trip of active) {
         const key = `${id}|${trip.key}`;
@@ -947,9 +964,11 @@
           v = { marker, ghost: null, hdg: null };
           vehicles.set(key, v);
         }
-        const ll = pointAt(dir, trip.d).ll;
+        // GPS buses are drawn exactly where they were last seen, never pushed forward by the timetable.
+        const pos = trip.gps ? trip.gps.d : trip.d;
+        const ll = pointAt(dir, pos).ll;
         v.marker.setLatLng(ll);
-        const target = headingAt(dir, trip.d);
+        const target = headingAt(dir, pos);
         if (v.hdg == null) v.hdg = target;
         v.hdg += (((target - v.hdg + 540) % 360) - 180) * 0.12;
         const isFocus = primary && trip.key === focusKey;
@@ -960,34 +979,17 @@
           veh.querySelector(".veh-rot").style.transform = `rotate(${v.hdg}deg)`;
           veh.classList.toggle("is-stopped", trip.phase !== "moving");
           veh.classList.toggle("minor", !isFocus);
-          veh.classList.toggle("is-live", !!trip.gps && !DEMO);
+          veh.classList.toggle("is-live", trip.fresh && !DEMO);
+          veh.classList.toggle("is-stale", !!trip.gps && !trip.fresh && !DEMO);
           v.marker.setZIndexOffset(isFocus ? 1000 : primary ? 500 : 0);
           if (isFocus) {
-            const txt = vehCallout(line, dir, trip, t), el2 = veh.querySelector(".veh-text");
+            const txt = (trip.gps ? `נקלט כאן לפני ${mins(trip.age)} דק׳ · ` : "") + vehCallout(line, dir, trip, t), el2 = veh.querySelector(".veh-text");
             if (el2.textContent !== txt) el2.textContent = txt;
-            const src = trip.gps && !DEMO ? "LIVE" : "משוער";
+            const src = DEMO ? "הדגמה" : trip.fresh ? "LIVE" : trip.gps ? "GPS ישן" : "לפי לו״ז";
             const el3 = veh.querySelector(".veh-src");
             if (el3.textContent !== src) el3.textContent = src;
           }
         }
-        // Where the bus was actually seen (GPS fix), shown behind the estimated position.
-        const showGhost = primary && trip.gps && !DEMO;
-        if (showGhost) {
-          const gll = pointAt(dir, trip.gps.d).ll;
-          if (!v.ghost) {
-            v.ghost = L.marker(gll, {
-              interactive: false, keyboard: false, zIndexOffset: -50,
-              icon: L.divIcon({ className: "", iconSize: [140, 40], iconAnchor: [70, 9], html: `<div class="gps-fix"><i></i><span></span></div>` })
-            }).addTo(vehLayer);
-          }
-          v.ghost.setLatLng(gll);
-          const gel = v.ghost.getElement();
-          if (gel) {
-            const txt = isFocus ? `נקלט כאן לפני ${mins(t - trip.gps.rec)} דק׳` : "";
-            const sp = gel.querySelector("span");
-            if (sp.textContent !== txt) sp.textContent = txt;
-          }
-        } else if (v.ghost) { vehLayer.removeLayer(v.ghost); v.ghost = null; }
       }
     }
     for (const [key, v] of vehicles) if (!seen.has(key)) { vehLayer.removeLayer(v.marker); if (v.ghost) vehLayer.removeLayer(v.ghost); vehicles.delete(key); }
