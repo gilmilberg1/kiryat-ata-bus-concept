@@ -159,15 +159,17 @@
   // ---------- Trips (timetable + live GPS delay) ----------
   function tripsFor(dir, t) {
     const live = state.gps.get(dir.line_ref);
-    return dir.departures.map(dep => {
-      const g = live ? live.trips.get(dep) : null;
+    // A scheduled trip can have several buses (reinforcements), and GPS can show trips the stored timetable lacks.
+    const deps = live ? [...new Set([...dir.departures, ...live.trips.keys()])].sort((a, b) => a - b) : dir.departures;
+    const runs = deps.flatMap(dep => (live && live.trips.get(dep) || [null]).map(g => ({ dep, g })));
+    return runs.map(({ dep, g }) => {
       const delay = g ? g.delay : 0;
       const e = t - dep - delay;
       let lastIdx = -1;
       for (let j = 0; j < dir.off.length && dir.off[j] <= e; j++) lastIdx = j;
       const atIdx = lastIdx >= 0 && e - dir.off[lastIdx] < 20 ? lastIdx : null;
       const phase = e < 0 ? "waiting" : e > dir.dur + 20 ? "done" : atIdx != null ? "stop" : "moving";
-      return { dep, delay, gps: g, e, d: distAtElapsed(dir, e), lastIdx, nextIdx: lastIdx + 1, atIdx, phase };
+      return { dep, key: g ? `${dep}|${g.id}` : `${dep}`, delay, gps: g, e, d: distAtElapsed(dir, e), lastIdx, nextIdx: lastIdx + 1, atIdx, phase };
     });
   }
   const etaAt = (dir, trip, j, t) => trip.dep + trip.delay + dir.off[j] - t;
@@ -233,15 +235,16 @@
       const trips = new Map();
       for (const r of latest.values()) {
         const sched = ilSeconds(new Date(r.siri_ride__scheduled_start_time));
-        const dep = dir.departures.reduce((b, x) => Math.abs(x - sched) < Math.abs(b - sched) ? x : b, Infinity);
-        if (Math.abs(dep - sched) > 300) continue;
+        const near = dir.departures.reduce((b, x) => Math.abs(x - sched) < Math.abs(b - sched) ? x : b, Infinity);
+        const dep = Math.abs(near - sched) <= 300 ? near : Math.round(sched / 60) * 60;
         const rec = ilSeconds(new Date(r.recorded_at_time));
         const d = project(dir, r.lat, r.lon);
         let delay = rec - (dep + schedOffsetAt(dir, d));
         // Still at the terminus before departure time: not early, just waiting.
         if (d < 150) delay = Math.max(0, delay);
         delay = Math.max(-600, Math.min(2400, delay));
-        trips.set(dep, { delay, rec, d });
+        if (!trips.has(dep)) trips.set(dep, []);
+        trips.get(dep).push({ id: r.siri_ride__id, delay, rec, d });
       }
       state.gps.set(ref, { trips, at: Date.now(), error: false });
     } catch (e) {
@@ -921,11 +924,11 @@
       const line = lineById(id), dir = dirOf(line), d = decisions.get(id);
       if (!d) continue;
       const primary = id === state.primary;
-      const focusDep = d.trip ? d.trip.dep : null;
+      const focusKey = d.trip ? d.trip.key : null;
       const active = tripsFor(dir, t).filter(x => isActive(x) ||
-        (primary && state.mode === "plan" && x.dep === focusDep && x.phase === "waiting" && -x.e < 1800));
+        (primary && state.mode === "plan" && x.key === focusKey && x.phase === "waiting" && -x.e < 1800));
       for (const trip of active) {
-        const key = `${id}|${trip.dep}`;
+        const key = `${id}|${trip.key}`;
         seen.add(key);
         let v = vehicles.get(key);
         if (!v) {
@@ -949,7 +952,7 @@
         const target = headingAt(dir, trip.d);
         if (v.hdg == null) v.hdg = target;
         v.hdg += (((target - v.hdg + 540) % 360) - 180) * 0.12;
-        const isFocus = primary && trip.dep === focusDep;
+        const isFocus = primary && trip.key === focusKey;
         if (isFocus) followLL = ll;
         const el = v.marker.getElement();
         if (el) {
@@ -1162,6 +1165,20 @@
   ["pointerup", "pointerleave", "pointercancel"].forEach(ev => holdBtn.addEventListener(ev, holdCancel));
 
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+
+  // Phones resume a suspended page instead of reloading it, so check for a newly published version on return.
+  const APP_V = (document.querySelector('script[src*="main.js"]').src.match(/v=(\d+)/) || [])[1];
+  async function checkUpdate() {
+    if (DEMO || !APP_V || location.protocol !== "https:") return;
+    try {
+      const html = await (await fetch("index.html", { cache: "no-store" })).text();
+      const v = (html.match(/main\.js\?v=(\d+)/) || [])[1];
+      if (v && v !== APP_V) location.reload();
+    } catch (e) { /* offline: keep running */ }
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
+  addEventListener("pageshow", e => { if (e.persisted) checkUpdate(); });
+  setInterval(checkUpdate, 15 * 60000);
 
   // ---------- Loop ----------
   let last = performance.now(), slowAcc = 0;
