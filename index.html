@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
   <div id="splash" class="splash">
@@ -36,31 +36,54 @@
       <button id="clock" class="clock" title="שינוי מהירות הדגמה">
         <span class="clock-dot"></span><span id="clockTime">07:50</span><span id="clockSpeed" class="clock-speed">×10</span>
       </button>
-      <button id="btnView" class="icon-btn" title="התאמת תצוגה" aria-expanded="false" aria-controls="viewPop">
-        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14 4v16"/></svg>
+      <button id="btnView" class="icon-btn" title="הגדרות" aria-expanded="false" aria-controls="viewPop">
+        <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
       </button>
     </div>
   </header>
 
   <div id="viewPop" class="view-pop" hidden>
-    <div class="vp-title">איפה תופיע רשימת התחנות</div>
+    <div class="vp-title">מה להציג</div>
+    <div class="vp-opts vp-wide" data-pref="mode">
+      <button data-val="map"><b class="mi">🗺️</b>רק מפה וקווים<small>איפה האוטובוסים עכשיו</small></button>
+      <button data-val="plan"><b class="mi">⏱️</b>מתי לצאת<small>לפי התחנה והמיקום שלי</small></button>
+    </div>
+    <div data-plan-only data-section="loc">
+      <div class="vp-title">מאיפה אני יוצא לתחנה</div>
+      <div class="vp-opts" data-pref="loc">
+        <button data-val="minutes"><b class="mi">🚶</b>דקות הליכה</button>
+        <button data-val="point"><b class="mi">🏠</b>נקודה על המפה</button>
+        <button data-val="gps"><b class="mi">📍</b>זיהוי מיקום</button>
+      </div>
+      <p class="vp-note">זיהוי מיקום פועל רק כשבוחרים בו, ורק כשהאתר פתוח.</p>
+    </div>
+    <div class="vp-title">גודל תצוגה</div>
+    <div class="vp-opts" data-pref="density">
+      <button data-val="auto"><b class="dz dz-a">א</b>אוטומטי</button>
+      <button data-val="normal"><b class="dz dz-1">א</b>רגיל</button>
+      <button data-val="compact"><b class="dz dz-2">א</b>קומפקטי</button>
+      <button data-val="mini"><b class="dz dz-3">א</b>מיני</button>
+    </div>
+    <div class="vp-title">רשימת התחנות</div>
     <div class="vp-opts" data-pref="layout">
       <button data-val="auto"><i class="lp lp-auto"></i>אוטומטי</button>
       <button data-val="bottom"><i class="lp lp-bottom"></i>למטה</button>
       <button data-val="right"><i class="lp lp-right"></i>ימין</button>
       <button data-val="left"><i class="lp lp-left"></i>שמאל</button>
     </div>
-    <div class="vp-title">גודל תצוגה <small>(בטלפון)</small></div>
-    <div class="vp-opts" data-pref="density">
-      <button data-val="normal"><b class="dz dz-1">א</b>רגיל</button>
-      <button data-val="compact"><b class="dz dz-2">א</b>קומפקטי</button>
-      <button data-val="mini"><b class="dz dz-3">א</b>מיני</button>
+    <div class="vp-title">סיבוב מסך <small>(גם כשנעילת הסיבוב בטלפון פעילה)</small></div>
+    <div class="vp-opts" data-pref="rotate">
+      <button data-val="auto"><b class="mi">🔄</b>לפי הטלפון</button>
+      <button data-val="portrait"><b class="mi">📱</b>לאורך</button>
+      <button data-val="landscape"><b class="mi rot">📱</b>לרוחב</button>
     </div>
-    <p class="vp-note">"אוטומטי": למטה כשהטלפון עומד, בצד כשהוא שוכב או במחשב.</p>
     <button id="fsExit" class="hold-btn"><span>יציאה ממסך מלא</span><small>לחיצה ארוכה</small></button>
   </div>
 
   <div class="fabs">
+    <button id="fabRotate" class="fab" title="סיבוב מסך">
+      <svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M3 9a9 9 0 0 1 4-5M21 15a9 9 0 0 1-4 5"/></svg>
+    </button>
     <button id="fabFollow" class="fab" title="עקוב אחרי האוטובוס" aria-pressed="false">
       <svg viewBox="0 0 24 24"><path d="M12 2l7 19-7-4-7 4z"/></svg>
     </button>
@@ -82,7 +105,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
-  <script src="data.js?v=8"></script>
-  <script src="live.js?v=8"></script>
+  <script src="data.js?v=9"></script>
+  <script src="main.js?v=9"></script>
 </body>
 </html>
