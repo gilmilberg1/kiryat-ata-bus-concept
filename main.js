@@ -1520,29 +1520,20 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       if (canLock && r !== "auto") screen.orientation.lock(r).catch(() => {});
     }).catch(() => {});
   }
-  if (isInstalled) splash.remove();
-  else {
-    splash.querySelector(".sp-ios").hidden = fsSupported;
-    // Live line summary on the start card (same text as the line picker), refreshed until the user taps in.
-    const spLines = splash.querySelector(".sp-lines");
-    const dirName = state.dir === "to" ? "יציאה מהקריה" : "חזרה לקריה";
-    splash.querySelector(".sp-sub").textContent = `קרית אתא · ${dirName} · זמן אמת`;
-    const paintSplash = () => {
-      if (!document.body.contains(splash)) return clearInterval(spTimer);
-      const html = state.lines.slice(0, 3).map(id => {
-        const l = lineById(id), n = lineNext(l);
-        return `<li class="${n.idle ? "idle" : ""}" style="--c:${l.color}"><b>${l.id}</b><span>${n.txt}</span></li>`;
-      }).join("");
-      if (spLines.dataset.html !== html) { spLines.innerHTML = html; spLines.dataset.html = html; }
-      setTimeout(() => spLines.classList.add("shown"), 800); // entrance animation only once
-    };
-    const spTimer = setInterval(paintSplash, 1000);
-    paintSplash();
+  function finishSplash() {
+    splash.remove();
+    map.invalidateSize();
+    applySheet();
+    fitVisible(true);
+  }
+  if (isInstalled) {
+    splash.querySelector(".sp-go").hidden = true;
+    setTimeout(finishSplash, 3000);
+  } else {
     splash.querySelector(".sp-go").addEventListener("click", () => {
       enterFs();
-      splash.classList.add("out");
-      setTimeout(() => { splash.remove(); map.invalidateSize(); applySheet(); fitVisible(true); }, 450);
-    });
+      finishSplash();
+    }, { once: true });
   }
   const onFsChange = () => {
     fsPill.hidden = isFs() || leavingOnPurpose || !fsSupported || isInstalled || document.body.contains(splash);
