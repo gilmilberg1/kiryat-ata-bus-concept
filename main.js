@@ -13,7 +13,7 @@
   // Live positions in real time: our Cloudflare Worker relays curlbus.app (Ministry of Transport SIRI). See worker/.
   // Stride (above) is only a fallback: it is an archive and runs ~15 minutes behind.
   const RELAY = params.has("relay") ? params.get("relay") : "https://bus-relay.gilmilberg1.workers.dev/";
-  const POLL_MS = 30000;
+  const POLL_MS = 15000;  // the live feed refreshes about every 30 s
 const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this recent; older fixes are ignored
 
   const BUS_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M7 2h10a3 3 0 0 1 3 3v11.5a1.5 1.5 0 0 1-1 1.41V20a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1.5H8V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-2.09a1.5 1.5 0 0 1-1-1.41V5a3 3 0 0 1 3-3zM6.5 5.5v5.5h11V5.5zM8 13.5a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm8 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5z"/></svg>`;
@@ -45,6 +45,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   const nowIL = () => ilSeconds(new Date()) + (Date.now() % 1000) / 1000;
   const fmtClock = s => { s = Math.floor(s); return String(Math.floor(s / 3600) % 24).padStart(2, "0") + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0"); };
   const mins = s => Math.max(1, Math.round(s / 60));
+  const ago = s => s < 60 ? `${Math.max(5, Math.round(s / 5) * 5)} שנ׳` : `${mins(s)} דק׳`; // "picked up N ago"
   const fmtEta = s => s < 45 ? "מגיע" : mins(s) + " דק׳";
 
   const lineById = id => DATA.lines.find(l => l.id === id);
@@ -784,8 +785,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     if (trip && trip.gps) {
       const dl = trip.delay, late = dl > 90 ? `מאחר ${mins(dl)} דק׳` : dl < -90 ? `מקדים ${mins(-dl)} דק׳` : "בזמן";
       return trip.fresh
-        ? { cls: "live", badge: "LIVE", txt: `האוטובוס נקלט ב-GPS לפני ${mins(trip.age)} דק׳ · ${late}` }
-        : { cls: "stale", badge: "GPS ישן", txt: `המיקום האחרון התקבל לפני ${mins(trip.age)} דק׳ · ${late} · ייתכן שכבר לא מדויק` };
+        ? { cls: "live", badge: "LIVE", txt: `האוטובוס נקלט ב-GPS לפני ${ago(trip.age)} · ${late}` }
+        : { cls: "stale", badge: "GPS ישן", txt: `המיקום האחרון התקבל לפני ${ago(trip.age)} · ${late} · ייתכן שכבר לא מדויק` };
     }
     if (trip && trip.unseen) return { cls: "none", badge: "לא מאותר", txt: "האוטובוס הזה לא משדר GPS — ייתכן שלא יצא. הזמן לפי לוח הזמנים בלבד" };
     return { cls: "", badge: "לפי לו״ז", txt: trip && trip.phase === "waiting" ? "עוד לא יצא · הזמן לפי לוח הזמנים" : "אין GPS · הזמן לפי לוח הזמנים בלבד" };
@@ -1036,7 +1037,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
           veh.classList.toggle("is-stale", !!trip.gps && !trip.fresh && !DEMO);
           v.marker.setZIndexOffset(isFocus ? 1000 : primary ? 500 : 0);
           if (isFocus) {
-            const txt = (trip.gps ? `נקלט כאן לפני ${mins(trip.age)} דק׳ · ` : "") + vehCallout(line, dir, trip, t), el2 = veh.querySelector(".veh-text");
+            const txt = (trip.gps ? `נקלט כאן לפני ${ago(trip.age)} · ` : "") + vehCallout(line, dir, trip, t), el2 = veh.querySelector(".veh-text");
             if (el2.textContent !== txt) el2.textContent = txt;
             const src = DEMO ? "הדגמה" : trip.fresh ? "LIVE" : trip.gps ? "GPS ישן" : "לפי לו״ז";
             const el3 = veh.querySelector(".veh-src");
