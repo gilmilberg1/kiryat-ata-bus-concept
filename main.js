@@ -504,7 +504,53 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     root.classList.toggle("is-side", !!side);
     root.classList.toggle("side-left", side === "left");
   }
+  // Side panel: drag its edge to resize, or hide it for a bigger map (remembered per screen size).
+  const panelEdge = document.getElementById("panelEdge");
+  const panelShow = document.getElementById("panelShow");
+  const panelKey = () => "panel.w." + (window.innerWidth >= 900 ? "wide" : "small");
+  const panelHidden = () => isSide() && root.classList.contains("panel-hidden");
+  function applyPanel() {
+    const hidden = isSide() && store.get("panel.hidden", false);
+    root.classList.toggle("panel-hidden", hidden);
+    panelShow.hidden = !hidden;
+    const w = store.get(panelKey(), null);
+    if (w && isSide()) root.style.setProperty("--panel-w", Math.min(w, window.innerWidth * 0.7) + "px");
+    else root.style.removeProperty("--panel-w");
+  }
+  function setPanelHidden(h) {
+    store.set("panel.hidden", h);
+    applyPanel();
+    setTimeout(() => { map.invalidateSize(); fitVisible(false); }, 60);
+  }
+  document.getElementById("panelHide").addEventListener("click", () => setPanelHidden(true));
+  panelShow.addEventListener("click", () => setPanelHidden(false));
+  (function setupPanelResize() {
+    let raw = null;
+    const widthAt = x => root.classList.contains("side-left") ? x - 12 : window.innerWidth - x - 12;
+    panelEdge.addEventListener("pointerdown", e => {
+      raw = widthAt(e.clientX);
+      panelEdge.classList.add("dragging"); panelEdge.setPointerCapture(e.pointerId);
+    });
+    panelEdge.addEventListener("pointermove", e => {
+      if (raw == null) return;
+      raw = widthAt(e.clientX);
+      const ui = parseFloat(getComputedStyle(root).getPropertyValue("--ui")) || 1;
+      root.style.setProperty("--panel-w", Math.max(280, Math.min(window.innerWidth * 0.7, raw)) / ui + "px");
+    });
+    const end = () => {
+      if (raw == null) return;
+      panelEdge.classList.remove("dragging");
+      const ui = parseFloat(getComputedStyle(root).getPropertyValue("--ui")) || 1;
+      if (raw < 180) setPanelHidden(true); // dragged almost shut: hide it
+      else { store.set(panelKey(), Math.round(Math.max(280, Math.min(window.innerWidth * 0.7, raw)) / ui)); applyPanel(); }
+      raw = null;
+      setTimeout(() => { map.invalidateSize(); fitVisible(false); }, 60);
+    };
+    panelEdge.addEventListener("pointerup", end);
+    panelEdge.addEventListener("pointercancel", end);
+  })();
   applyLayout();
+  applyPanel();
   applyDensity();
   let snap = 0; // 0 = peek, 1 = half, 2 = full
 
@@ -519,7 +565,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }
   function mapPadding() {
     if (isSide()) {
-      const w = sheet.getBoundingClientRect().width + 36;
+      const w = panelHidden() ? 60 : sheet.getBoundingClientRect().width + 36;
       return root.classList.contains("side-left") ? { tl: [w, 76], br: [60, 30] } : { tl: [60, 76], br: [w, 30] };
     }
     const h = parseFloat(getComputedStyle(root).getPropertyValue("--sheet-h")) || 200;
@@ -572,6 +618,40 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     };
     grab.addEventListener("pointerup", end);
     grab.addEventListener("pointercancel", end);
+
+    // Like map apps: swipe down on the list (when it is scrolled to the top) lowers the sheet; swipe up raises it.
+    // The list may first scroll back to its top; the same swipe then carries on and lowers the sheet.
+    let tY = null, lastY = 0, tH = 0, tDrag = false;
+    body.addEventListener("touchstart", e => {
+      if (isSide() || e.touches.length !== 1) { tY = null; return; }
+      tY = lastY = e.touches[0].clientY; tH = snapHeights()[snap]; tDrag = false;
+    }, { passive: true });
+    body.addEventListener("touchmove", e => {
+      if (tY == null) return;
+      const y = e.touches[0].clientY;
+      if (!tDrag) {
+        const down = y > lastY, dy = y - tY;
+        if (down && body.scrollTop <= 0 && dy > 6) { tDrag = true; tY = y; }
+        else if (!down && snap < 2 && dy < -8) { tDrag = true; tY = y; }
+        else { lastY = y; return; }
+        sheet.classList.add("dragging");
+      }
+      e.preventDefault();
+      lastY = y;
+      const hs = snapHeights();
+      applySheet(Math.max(hs[0], Math.min(hs[2], tH - (y - tY))));
+    }, { passive: false });
+    const tEnd = () => {
+      if (tY == null || !tDrag) { tY = null; return; }
+      sheet.classList.remove("dragging");
+      const moved = tY - lastY, h = tH + moved, hs = snapHeights();
+      let next = hs.reduce((best, v, i) => Math.abs(v - h) < Math.abs(hs[best] - h) ? i : best, 0);
+      if (next === snap && Math.abs(moved) > 50) next = Math.max(0, Math.min(2, snap + (moved > 0 ? 1 : -1)));
+      snap = next; tY = null; tDrag = false;
+      applySheet();
+    };
+    body.addEventListener("touchend", tEnd);
+    body.addEventListener("touchcancel", tEnd);
   })();
 
   // ---------- Sheet content ----------
@@ -617,6 +697,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         <div class="hero-track"><i></i><span class="hero-track-bus">${BUS_SVG}</span><span class="hero-track-end"></span></div>
         <div class="live-note"><span class="src-badge"></span><span class="live-text"></span></div>
         <div class="loc-row"></div>
+        <div class="bell-row"><button class="bell-btn" data-bell></button></div>
         <div class="hero-actions">
           <a class="btn btn-primary" target="_blank" rel="noopener noreferrer" data-waze></a>
           <button class="btn" data-show>הצג במפה</button>
@@ -625,6 +706,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         const d = decisions.get(line.id);
         focusStop(d && d.catchIdx != null ? d.catchIdx : mineIdx(line), false);
       });
+      card.querySelector("[data-bell]").addEventListener("click", toggleAlerts);
       card.querySelector(".loc-row").addEventListener("click", e => {
         const b = e.target.closest("[data-acc]");
         if (b) {
@@ -639,6 +721,14 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         <div class="mc-stats"></div>`;
     }
     heroBox.appendChild(card);
+    if (state.mode === "plan") {
+      renderBell();
+      const board = document.createElement("div");
+      board.className = "board"; board.id = "board";
+      body.appendChild(board);
+      renderBoard();
+      pollBoard();
+    }
 
     const head = document.createElement("div");
     head.className = "tl-head";
@@ -671,7 +761,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     wrap.append(ul);
     const note = document.createElement("p");
     note.className = "data-note";
-    note.textContent = `לוח זמנים: משרד התחבורה (${DATA.date.split("-").reverse().join(".")}). מיקומים: Open Bus / הסדנא לידע ציבורי.`;
+    note.textContent = `לוח זמנים: משרד התחבורה (${DATA.date.split("-").reverse().join(".")}). מיקומים בזמן אמת: משרד התחבורה דרך curlbus.`;
     body.append(head, legend, wrap, note);
     requestAnimationFrame(() => applySheet());
   }
@@ -752,6 +842,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     switchContext();
   }
   function setDir(dir) {
+    if (dir !== state.dir) learnDir(dir);
     state.dir = dir;
     store.set("dir", dir);
     switchContext();
@@ -787,6 +878,126 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         row.scrollIntoView({ block: "center", behavior: "smooth" });
       }
     }
+  }
+
+  // ---------- Live stop board: every line at my stop, with the Ministry's real-time ETA ----------
+  const boardState = { code: null, rows: null, err: false, busy: false };
+  async function pollBoard() {
+    if (DEMO || !RELAY || state.mode !== "plan" || boardState.busy) return;
+    const line = primaryLine(), mi = mineIdx(line);
+    if (mi == null) return;
+    const code = dirOf(line).stops[mi][0];
+    boardState.busy = true;
+    try {
+      const res = await fetch(`${RELAY}?stops=${code}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status);
+      const j = await res.json();
+      Object.assign(boardState, { code, rows: j.visits || [], err: false });
+    } catch (e) { boardState.err = true; }
+    boardState.busy = false;
+    renderBoard();
+  }
+  function renderBoard() {
+    const el = document.getElementById("board");
+    if (!el) return;
+    const line = primaryLine(), mi = mineIdx(line);
+    if (mi == null) { el.hidden = true; return; }
+    const stop = dirOf(line).stops[mi], now = Date.now();
+    let html = `<div class="bd-head"><b>השלט בתחנה · ${stop[1]}</b><small>כל הקווים · זמן אמת</small></div>`;
+    if (DEMO || !RELAY) { el.hidden = true; return; }
+    el.hidden = false;
+    if (boardState.code !== stop[0] || !boardState.rows) html += `<p class="bd-empty">${boardState.err ? "אין חיבור לשרת כרגע" : "טוען…"}</p>`;
+    else {
+      const seen = new Set(), list = [];
+      for (const v of boardState.rows) {
+        const eta = (parseTs(v.eta).getTime() + clockSkew - now) / 1000;
+        if (eta < -30 || seen.has(v.trip) || v.dest === stop[1]) continue; // gone, duplicate, or ends here
+        seen.add(v.trip);
+        const fresh = v.lat != null && now - (parseTs(v.fix).getTime() + clockSkew) < GPS_FRESH * 1000;
+        list.push({ v, eta, fresh });
+      }
+      list.sort((a, b) => a.eta - b.eta);
+      html += list.length ? `<ul class="bd-list">${list.slice(0, 7).map(({ v, eta, fresh }) => {
+        const l = lineById(v.line_name);
+        return `<li class="${v.line_name === line.id ? "bd-mine" : ""}"><b class="bd-line" style="--c:${l ? l.color : "#64748b"}">${v.line_name}</b>
+          <span class="bd-dest">${v.dest ? "אל " + v.dest : ""}</span>
+          <span class="bd-eta">${eta < 60 ? "מגיע" : mins(eta) + " דק׳"}<i class="${fresh ? "" : "off"}" title="${fresh ? "LIVE" : "לפי לוח זמנים"}"></i></span></li>`;
+      }).join("")}</ul>` : `<p class="bd-empty">אין אוטובוסים בחצי השעה הקרובה</p>`;
+    }
+    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  }
+
+  // ---------- "Time to leave" alerts (work while the app is open, also in the background) ----------
+  const alertsOn = () => store.get("alerts", false);
+  function renderBell() {
+    const b = heroBox.querySelector("[data-bell]");
+    if (!b) return;
+    b.classList.toggle("is-on", alertsOn());
+    b.textContent = alertsOn() ? "🔔 התראה לפני יציאה: פועלת" : "🔕 התראה כשצריך לצאת";
+  }
+  async function toggleAlerts() {
+    if (alertsOn()) { store.set("alerts", false); toast("ההתראות כבויות"); renderBell(); return; }
+    if ("Notification" in window && Notification.permission === "default") { try { await Notification.requestPermission(); } catch (e) {} }
+    store.set("alerts", true);
+    alertSeeded = false;
+    const ok = "Notification" in window && Notification.permission === "granted";
+    toast(ok ? "תקבלו התראה כשנשארו כ-2 דקות לצאת, ושוב ברגע שצריך לצאת. עובד כל עוד האפליקציה פתוחה (גם ברקע)."
+      : "ההתראות חסומות בדפדפן — נרטוט ונציג הודעה כשהאפליקציה פתוחה");
+    renderBell();
+  }
+  function notify(title, text, onScreenToo) {
+    try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) {}
+    if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") { if (onScreenToo || document.hidden) toast(`${title} · ${text}`, "go"); return; }
+    const opts = { body: text, icon: "icon-192.png", tag: "leave", renotify: true, vibrate: [300, 150, 300] };
+    const fallback = () => { try { new Notification(title, opts); } catch (e) {} };
+    if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(r => r ? r.showNotification(title, opts) : fallback()).catch(fallback);
+    else fallback();
+  }
+  const alerted = new Set();
+  let alertSeeded = false;
+  function checkAlerts() {
+    if (!alertsOn() || state.mode !== "plan" || DEMO && !params.has("alerts")) return;
+    const line = primaryLine(), mi = mineIdx(line);
+    if (mi == null) return;
+    const d = decide(line, T()), s = dirOf(line).stops[mi];
+    if (!d.trip) return;
+    const k = `${line.id}|${state.dir}|${d.trip.key}`;
+    const due = [];
+    // On screen, "go" already shows its own toast, so only vibrate for it.
+    if (d.tone === "prep" && d.leave <= 150) due.push([k + "|soon", `עוד ${mins(d.leave)} דק׳ יוצאים`, `קו ${line.id} יגיע ל${s[1]} ב-${fmtClock(T() + d.eta)}`, true]);
+    if (d.tone === "go" && d.eta > 0) due.push([k + "|go", "צאו עכשיו!", `קו ${line.id} מגיע ל${s[1]} בעוד ${mins(d.eta)} דק׳`, false]);
+    for (const [key, title, text, onScreen] of due) {
+      if (alerted.has(key)) continue;
+      alerted.add(key);
+      if (alertSeeded) notify(title, text, onScreen); // nothing on the first check: the user is already looking
+    }
+    alertSeeded = true;
+  }
+
+  // ---------- Smart direction: open in the direction you usually ride at this hour ----------
+  function learnDir(dir) {
+    const u = store.get("dirUse", {}), h = String(new Date().getHours());
+    u[h] = u[h] || { to: 0, back: 0 };
+    u[h][dir] = (u[h][dir] || 0) + 1;
+    store.set("dirUse", u);
+  }
+  function usualDir() {
+    const u = store.get("dirUse", {}), h = new Date().getHours();
+    let to = 0, back = 0;
+    for (const dh of [-1, 0, 1]) {
+      const c = u[(h + dh + 24) % 24];
+      if (c) { to += (c.to || 0) * (dh ? 1 : 2); back += (c.back || 0) * (dh ? 1 : 2); }
+    }
+    if (to + back < 3 || to === back) return null;
+    return to > back ? "to" : "back";
+  }
+  function applyUsualDir() {
+    const want = usualDir();
+    if (!want || want === state.dir) return false;
+    state.dir = want;
+    store.set("dir", want);
+    setTimeout(() => toast(`פתחתי ב"${want === "to" ? "יציאה מהקריה" : "חזרה לקריה"}" — כמו שאתם נוסעים בדרך כלל בשעה הזו`), 1200);
+    return true;
   }
 
   // ---------- Rendering ----------
@@ -997,6 +1208,23 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     waze.textContent = d.tone === "catch" ? "נווט לתחנה החלופית" : "נווט לתחנה ב-Waze";
   }
 
+  // Slide the bus label sideways so it stays inside the visible map (not under the panel, not off screen).
+  function placeCallout(veh, ll) {
+    const cal = veh.querySelector(".veh-callout"), w = cal.offsetWidth;
+    if (!w) return;
+    const x = map.latLngToContainerPoint(ll).x;
+    let lo = 8, hi = window.innerWidth - 8;
+    if (isSide() && !panelHidden()) {
+      const r = sheet.getBoundingClientRect();
+      if (root.classList.contains("side-left")) lo = r.right + 8; else hi = r.left - 8;
+    }
+    let shift = 0;
+    if (x - w / 2 < lo) shift = lo - (x - w / 2);
+    else if (x + w / 2 > hi) shift = hi - (x + w / 2);
+    shift = Math.round(Math.max(14 - w / 2, Math.min(w / 2 - 14, shift)));
+    if (cal._shift !== shift) { cal._shift = shift; cal.style.setProperty("--shift", shift + "px"); }
+  }
+
   function renderFast() {
     const t = T();
     const seen = new Set();
@@ -1049,6 +1277,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
           if (isFocus) {
             const txt = (trip.gps ? `נקלט כאן לפני ${ago(trip.age)} · ` : "") + vehCallout(line, dir, trip, t), el2 = veh.querySelector(".veh-text");
             if (el2.textContent !== txt) el2.textContent = txt;
+            placeCallout(veh, ll);
             const src = DEMO ? "הדגמה" : trip.fresh ? "LIVE" : trip.gps ? "GPS ישן" : "לפי לו״ז";
             const el3 = veh.querySelector(".veh-src");
             if (el3.textContent !== src) el3.textContent = src;
@@ -1088,7 +1317,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   const ends = l => { const d = l.dirs.to || Object.values(l.dirs)[0]; return `${d.from.split("-")[0]} ↔ ${d.to.split("-")[0]}`; };
   linesPop.innerHTML = `<div class="vp-title">אילו קווים להציג <small>(אפשר כמה)</small></div>
     <div class="lp-grid">${DATA.lines.map(l => `<button data-line="${l.id}" style="--c:${l.color}" aria-pressed="false">
-      <b>${l.id}</b><span>${ends(l)}</span><i class="lp-check"></i></button>`).join("")}</div>
+      <b>${l.id}</b><span>${ends(l)}</span><em class="lp-next"></em><i class="lp-check"></i></button>`).join("")}</div>
     <p class="vp-note">בחלונית למטה בוחרים על איזה קו להתמקד.</p>`;
   document.body.appendChild(linesPop);
   function renderLinesUi() {
@@ -1102,6 +1331,31 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       b.setAttribute("aria-pressed", String(on));
     });
   }
+  // Next bus per line, so it is obvious which lines are worth showing right now.
+  function lineNext(line) {
+    const dir = dirOf(line), t = T(), trips = tripsFor(dir, t).filter(x => !x.unseen);
+    const mi = state.mode === "plan" ? mineIdx(line) : null;
+    const when = sec => sec < 60 ? "עכשיו" : sec < 5400 ? `בעוד ${mins(sec)} דק׳` : `ב-${fmtClock(t + sec)}`;
+    if (mi != null) {
+      const eta = trips.map(x => etaAt(dir, x, mi, t)).filter(e => e > -20).sort((a, b) => a - b)[0];
+      if (eta != null) return { txt: `לתחנה שלך ${when(Math.max(0, eta))}`, idle: eta > 3600 };
+    } else {
+      const moving = trips.filter(isActive).length, w = trips.find(x => x.phase === "waiting");
+      if (moving) return { txt: moving === 1 ? "אוטובוס אחד בדרך" : `${moving} אוטובוסים בדרך`, idle: false };
+      if (w) { const sec = w.dep + w.delay - t; return { txt: `יוצא ${when(sec)}`, idle: sec > 3600 }; }
+    }
+    return { txt: "אין עוד נסיעות היום", idle: true };
+  }
+  let linesNextAt = 0;
+  function renderLinesNext(force) {
+    if (linesPop.hidden || (!force && Date.now() - linesNextAt < 2000)) return;
+    linesNextAt = Date.now();
+    linesPop.querySelectorAll("[data-line]").forEach(b => {
+      const n = lineNext(lineById(b.dataset.line));
+      b.querySelector(".lp-next").textContent = n.txt;
+      b.classList.toggle("is-idle", n.idle);
+    });
+  }
   const closeLines = () => { linesPop.hidden = true; linesBtn.setAttribute("aria-expanded", "false"); };
   linesBtn.addEventListener("click", e => {
     e.stopPropagation();
@@ -1109,6 +1363,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     closeSettings();
     renderLinesUi();
     linesPop.hidden = false;
+    renderLinesNext(true);
     linesBtn.setAttribute("aria-expanded", "true");
   });
   linesPop.addEventListener("click", e => {
@@ -1145,7 +1400,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   });
   window.addEventListener("resize", () => { applyDensity(); applySheet(); });
 
-  const relayout = () => { applyLayout(); applySheet(); setTimeout(() => { map.invalidateSize(); applySheet(); fitVisible(true); }, 320); };
+  const relayout = () => { applyLayout(); applyPanel(); applySheet(); setTimeout(() => { map.invalidateSize(); applySheet(); fitVisible(true); }, 320); };
   sideMQ.addEventListener("change", relayout);
 
   // ---------- Settings popover ----------
@@ -1290,14 +1545,25 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     if (DEMO) state.simT += dt * SPEEDS[state.speedIdx];
     renderFast();
     slowAcc += dt;
-    if (slowAcc > 0.25) { slowAcc = 0; renderSlow(); }
+    if (slowAcc > 0.25) { slowAcc = 0; renderSlow(); renderLinesNext(); }
     requestAnimationFrame(tick);
   }
 
   updateZoomClasses();
   syncGeoWatch();
+  if (!DEMO) applyUsualDir();
   switchContext();
-  setInterval(() => { if (!document.hidden) pollGps().then(renderSlow); }, POLL_MS);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) pollGps().then(renderSlow); });
+  setInterval(() => { if (!document.hidden || alertsOn()) pollGps().then(renderSlow); }, POLL_MS);
+  setInterval(() => { if (!document.hidden) pollBoard(); }, 15000);
+  setInterval(renderBoard, 1000);
+  setInterval(checkAlerts, 5000);
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 30 * 60000 && applyUsualDir()) switchContext();
+    pollGps().then(renderSlow); pollBoard();
+  });
+  // Count the direction actually used (after a minute), so the app learns your routine.
+  setTimeout(() => learnDir(state.dir), 60000);
   requestAnimationFrame(tick);
 })();

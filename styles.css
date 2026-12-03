@@ -660,3 +660,78 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .lp-check { position: absolute; top: 10px; inset-inline-end: 10px; width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--line); background: #fff; }
 .lp-grid button.is-on .lp-check { border-color: var(--c); background: var(--c); }
 .lp-grid button.is-on .lp-check::after { content: ""; position: absolute; left: 6px; top: 2px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+
+/* ---------- Bus label stays on screen (shifted by main.js when the bus is near an edge) ---------- */
+.veh-callout { translate: var(--shift, 0px) 0; }
+.veh-callout::after { left: calc(50% - var(--shift, 0px)); }
+
+/* ---------- Line picker: opens over the map, never over the side panel ---------- */
+.is-side:not(.side-left) .lines-pop { inset-inline-start: calc(var(--panel-w) * var(--ui, 1) + 24px); }
+.panel-hidden.is-side .lines-pop { inset-inline-start: 10px; }
+.lp-next { font-style: normal; font-size: 12px; font-weight: 700; color: #15803d; }
+.lp-grid button.is-idle .lp-next { color: var(--muted); font-weight: 500; }
+.lp-grid button.is-idle:not(.is-on) { opacity: .6; }
+
+/* ---------- Side panel: drag its edge to resize, or hide it for a bigger map ---------- */
+.panel-edge, .panel-tab { display: none; }
+.is-side .panel-edge {
+  display: block; position: fixed; z-index: 650; top: 12px; bottom: 12px; width: 14px; cursor: ew-resize; touch-action: none;
+  right: calc(12px + var(--panel-w) * var(--ui, 1) - 7px);
+}
+.is-side .panel-edge::after {
+  content: ""; position: absolute; top: 50%; left: 5px; width: 4px; height: 44px; margin-top: -22px; border-radius: 4px;
+  background: #cbd5e1; opacity: 0; transition: opacity .2s;
+}
+.is-side .panel-edge:hover::after, .panel-edge.dragging::after { opacity: 1; }
+.is-side .panel-tab {
+  display: grid; place-items: center; position: fixed; z-index: 640; top: 50%; width: 26px; height: 56px; margin-top: -28px;
+  right: calc(12px + var(--panel-w) * var(--ui, 1) - 2px); border-radius: 12px 0 0 12px; background: #fff; box-shadow: var(--shadow);
+}
+.panel-tab svg, .panel-show svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.side-left .panel-edge { right: auto; left: calc(12px + var(--panel-w) * var(--ui, 1) - 7px); }
+.side-left .panel-tab { right: auto; left: calc(12px + var(--panel-w) * var(--ui, 1) - 2px); border-radius: 0 12px 12px 0; }
+.side-left .panel-tab svg { transform: scaleX(-1); }
+.panel-show {
+  position: fixed; z-index: 640; bottom: 24px; right: 12px; display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 16px;
+  border-radius: 999px; background: #fff; box-shadow: var(--shadow); font: 700 14px "Heebo", sans-serif; color: var(--ink);
+}
+.panel-show[hidden] { display: none; }
+.side-left .panel-show { right: auto; left: 12px; }
+.panel-hidden .sheet, .panel-hidden .panel-edge, .panel-hidden .panel-tab { display: none !important; }
+.panel-hidden.is-side .topbar, .panel-hidden.is-side .toast { inset-inline-start: 10px; }
+.panel-hidden.side-left .topbar, .panel-hidden.side-left .toast { inset-inline-end: 10px; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .is-side .panel-edge { top: 8px; bottom: 8px; right: calc(8px + var(--panel-w) * var(--ui, 1) - 7px); }
+  .is-side .panel-tab { right: calc(8px + var(--panel-w) * var(--ui, 1) - 2px); }
+  .side-left .panel-edge { right: auto; left: calc(8px + var(--panel-w) * var(--ui, 1) - 7px); }
+  .side-left .panel-tab { right: auto; left: calc(8px + var(--panel-w) * var(--ui, 1) - 2px); }
+  .panel-show { bottom: 12px; height: 40px; }
+  .is-side:not(.side-left) .lines-pop { inset-inline-start: calc(var(--panel-w) * var(--ui, 1) + 16px); }
+}
+@media (max-width: 899px) and (orientation: portrait) {
+  .is-side .lines-pop, .side-left .lines-pop { inset-inline-start: 10px; }
+}
+
+/* ---------- Live stop board (like the sign at the stop) ---------- */
+.board { margin: 4px 0 14px; padding: 12px 12px 6px; border-radius: 18px; background: #0f172a; color: #fff; }
+.bd-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 2px 8px; }
+.bd-head b { font-size: 15px; font-weight: 800; }
+.bd-head small { font-size: 11.5px; color: #94a3b8; }
+.bd-list { list-style: none; margin: 0; padding: 0; }
+.bd-list li { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.bd-list li:first-child { border-top: 0; }
+.bd-line { min-width: 38px; padding: 4px 8px; border-radius: 8px; background: var(--c, #64748b); text-align: center; font-weight: 800; font-size: 14px; }
+.bd-dest { flex: 1; min-width: 0; font-size: 13.5px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bd-eta { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 15px; color: #fde68a; white-space: nowrap; }
+.bd-eta i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; animation: blink 1.4s infinite; }
+.bd-eta i.off { background: #475569; animation: none; }
+.bd-mine .bd-dest { color: #fff; font-weight: 700; }
+.bd-empty { margin: 4px 2px 10px; font-size: 13px; color: #94a3b8; }
+
+/* ---------- "Time to leave" alerts toggle ---------- */
+.bell-row { display: flex; justify-content: center; margin-top: 10px; }
+.bell-btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; border: 1.5px solid var(--line);
+  background: #fff; font: 700 13px "Heebo", sans-serif; color: #334155;
+}
+.bell-btn.is-on { border-color: #16a34a; background: #f0fdf4; color: #15803d; }

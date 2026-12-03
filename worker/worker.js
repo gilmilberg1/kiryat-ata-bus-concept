@@ -2,7 +2,7 @@
 // curlbus.app does not send CORS headers, so a browser page cannot call it directly; this Worker can.
 //
 //   GET https://<your-worker>.workers.dev/?stops=41650,47329
-//   -> { "at": "...", "visits": [ { stop, line, line_name, trip, vehicle, departed, eta, fix, lat, lon }, ... ], "errors": [...] }
+//   -> { "at": "...", "visits": [ { stop, line, line_name, dest, trip, vehicle, departed, eta, fix, lat, lon }, ... ], "errors": [...] }
 //
 // Each stop's answer is cached for 5 seconds at Cloudflare, so many phones share one upstream request.
 
@@ -39,6 +39,7 @@ async function fetchStop(stop, ctx) {
       stop,
       line: v.line_id,
       line_name: v.line_name,
+      dest: (((v.static_info || {}).route || {}).destination || {}).name ? v.static_info.route.destination.name.HE : null,
       operator: v.operator_id,
       trip: v.trip_id,
       vehicle: v.vehicle_ref,
