@@ -575,13 +575,14 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   applyLayout();
   applyPanel();
   applyDensity();
-  let snap = 0; // 0 = peek, 1 = half, 2 = full
+  let snap = 1; // grip only, summary, half, full
 
   function snapHeights() {
     const vh = window.innerHeight;
-    return [Math.min(grab.getBoundingClientRect().height + 4, vh * 0.5), vh * 0.5, vh * 0.88];
+    return [36, Math.min(grab.getBoundingClientRect().height + 4, vh * 0.5), vh * 0.5, vh * 0.88];
   }
   function applySheet(h) {
+    sheet.classList.toggle("sheet-grip-only", !isSide() && h == null && snap === 0);
     if (h == null) h = snapHeights()[snap];
     root.style.setProperty("--sheet-h", h + "px");
     document.body.classList.toggle("sheet-tall", !isSide() && h > window.innerHeight * 0.6);
@@ -625,19 +626,19 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     grab.addEventListener("pointermove", e => {
       if (!dragging) return;
       const hs = snapHeights();
-      applySheet(Math.max(hs[0], Math.min(hs[2], startH + startY - e.clientY)));
+      applySheet(Math.max(hs[0], Math.min(hs[3], startH + startY - e.clientY)));
     });
     const end = e => {
       if (!dragging) return;
       dragging = false; sheet.classList.remove("dragging");
       const moved = startY - e.clientY;
-      if (Math.abs(moved) < 6) snap = (snap + 1) % 3;
+      if (Math.abs(moved) < 6) snap = (snap + 1) % 4;
       else {
         const h = startH + moved, hs = snapHeights();
         snap = hs.reduce((best, v, i) => Math.abs(v - h) < Math.abs(hs[best] - h) ? i : best, 0);
       }
       applySheet();
-      if (snap > 0) scrollToBus();
+      if (snap > 1) scrollToBus();
     };
     grab.addEventListener("pointerup", end);
     grab.addEventListener("pointercancel", end);
@@ -655,21 +656,21 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       if (!tDrag) {
         const down = y > lastY, dy = y - tY;
         if (down && body.scrollTop <= 0 && dy > 6) { tDrag = true; tY = y; }
-        else if (!down && snap < 2 && dy < -8) { tDrag = true; tY = y; }
+        else if (!down && snap < 3 && dy < -8) { tDrag = true; tY = y; }
         else { lastY = y; return; }
         sheet.classList.add("dragging");
       }
       e.preventDefault();
       lastY = y;
       const hs = snapHeights();
-      applySheet(Math.max(hs[0], Math.min(hs[2], tH - (y - tY))));
+      applySheet(Math.max(hs[0], Math.min(hs[3], tH - (y - tY))));
     }, { passive: false });
     const tEnd = () => {
       if (tY == null || !tDrag) { tY = null; return; }
       sheet.classList.remove("dragging");
       const moved = tY - lastY, h = tH + moved, hs = snapHeights();
       let next = hs.reduce((best, v, i) => Math.abs(v - h) < Math.abs(hs[best] - h) ? i : best, 0);
-      if (next === snap && Math.abs(moved) > 50) next = Math.max(0, Math.min(2, snap + (moved > 0 ? 1 : -1)));
+      if (next === snap && Math.abs(moved) > 50) next = Math.max(0, Math.min(3, snap + (moved > 0 ? 1 : -1)));
       snap = next; tY = null; tDrag = false;
       applySheet();
     };
@@ -693,7 +694,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       ${state.mode === "plan" && mineIdx(line) != null && !state.picking ? `<button class="link-btn" data-change>החלפת תחנה</button>` : ""}`;
     ctx.querySelectorAll("[data-dir]").forEach(b => b.addEventListener("click", () => setDir(b.dataset.dir)));
     const ch = ctx.querySelector("[data-change]");
-    if (ch) ch.addEventListener("click", () => { state.picking = true; buildSheet(); if (!isSide()) { snap = 2; applySheet(); } });
+    if (ch) ch.addEventListener("click", () => { state.picking = true; buildSheet(); if (!isSide()) { snap = 3; applySheet(); } });
     heroBox.appendChild(ctx);
 
     if (state.lines.length > 1) {
@@ -842,7 +843,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     resetSignKinds();
     buildSheet();
     renderSlow();
-    if (!isSide()) { snap = 0; applySheet(); }
+    if (!isSide()) { snap = 1; applySheet(); }
     requestAnimationFrame(() => fitVisible(true));
   }
   const resetSignKinds = () => routes.forEach(r => r.signs.forEach(m => { const el = m.getElement && m.getElement(); if (el) el.dataset.kind = "x"; }));
@@ -897,7 +898,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     if (row) {
       row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
       if (fromMap) {
-        if (!isSide() && snap === 0) { snap = 1; applySheet(); }
+        if (!isSide() && snap <= 1) { snap = 2; applySheet(); }
         row.scrollIntoView({ block: "center", behavior: "smooth" });
       }
     }
@@ -915,7 +916,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       const res = await fetch(`${RELAY}?stops=${code}`, { cache: "no-store" });
       if (!res.ok) throw new Error(res.status);
       const j = await res.json();
-      Object.assign(boardState, { code, rows: j.visits || [], err: false });
+      Object.assign(boardState, { code, updated: Date.now(), rows: j.visits || [], err: false });
     } catch (e) {
       boardState.err = true;
       if (boardState.code !== code) setTimeout(pollBoard, 3000); // nothing shown yet: retry soon
@@ -923,31 +924,38 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     boardState.busy = false;
     renderBoard();
   }
-  function renderBoard() {
+  function boardEta(eta) { return eta < 60 ? "מגיע" : mins(eta) + " דק׳"; }
+  function boardArrivals(stop, now) {
+    if (boardState.code !== stop[0] || !boardState.rows ||
+        now - boardState.updated > 60000) return [];
+    const seen = new Set(), list = [];
+    for (const v of boardState.rows) {
+      const eta = (parseTs(v.eta).getTime() + clockSkew - now) / 1000;
+      if (!Number.isFinite(eta) || eta < -30 || seen.has(v.trip) || v.dest === stop[1]) continue; // gone, duplicate, or ends here
+      seen.add(v.trip);
+      const fresh = v.lat != null && now - (parseTs(v.fix).getTime() + clockSkew) < GPS_FRESH * 1000;
+      list.push({ v, eta, fresh });
+    }
+    list.sort((a, b) => a.eta - b.eta);
+    return list;
+  }
+  function renderBoard(now = Date.now()) {
     const el = document.getElementById("board");
     if (!el) return;
     const line = primaryLine(), mi = mineIdx(line);
     if (mi == null) { el.hidden = true; return; }
-    const stop = dirOf(line).stops[mi], now = Date.now();
+    const stop = dirOf(line).stops[mi];
     let html = `<div class="bd-head"><b>השלט בתחנה · ${stop[1]}</b><small>כל הקווים · זמן אמת</small></div>`;
     if (DEMO || !RELAY) { el.hidden = true; return; }
     el.hidden = false;
-    if (boardState.code !== stop[0] || !boardState.rows) html += `<p class="bd-empty">${boardState.err ? "אין חיבור לשרת כרגע" : "טוען…"}</p>`;
+    if (boardState.code !== stop[0] || !boardState.rows || now - boardState.updated > 60000) html += `<p class="bd-empty">${boardState.err ? "אין חיבור לשרת כרגע" : "טוען…"}</p>`;
     else {
-      const seen = new Set(), list = [];
-      for (const v of boardState.rows) {
-        const eta = (parseTs(v.eta).getTime() + clockSkew - now) / 1000;
-        if (eta < -30 || seen.has(v.trip) || v.dest === stop[1]) continue; // gone, duplicate, or ends here
-        seen.add(v.trip);
-        const fresh = v.lat != null && now - (parseTs(v.fix).getTime() + clockSkew) < GPS_FRESH * 1000;
-        list.push({ v, eta, fresh });
-      }
-      list.sort((a, b) => a.eta - b.eta);
+      const list = boardArrivals(stop, now);
       html += list.length ? `<ul class="bd-list">${list.slice(0, 7).map(({ v, eta, fresh }) => {
         const l = lineById(v.line_name);
-        return `<li class="${v.line_name === line.id ? "bd-mine" : ""}"><b class="bd-line" style="--c:${l ? l.color : "#64748b"}">${v.line_name}</b>
+        return `<li class="${String(v.line) === String(dirOf(line).line_ref) ? "bd-mine" : ""}"><b class="bd-line" style="--c:${l ? l.color : "#64748b"}">${v.line_name}</b>
           <span class="bd-dest">${v.dest ? "אל " + v.dest : ""}</span>
-          <span class="bd-eta">${eta < 60 ? "מגיע" : mins(eta) + " דק׳"}<i class="${fresh ? "" : "off"}" title="${fresh ? "LIVE" : "לפי לוח זמנים"}"></i></span></li>`;
+          <span class="bd-eta">${boardEta(eta)}<i class="${fresh ? "" : "off"}" title="${fresh ? "LIVE" : "לפי לוח זמנים"}"></i></span></li>`;
       }).join("")}</ul>` : `<p class="bd-empty">אין אוטובוסים בחצי השעה הקרובה</p>`;
     }
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
@@ -1072,7 +1080,9 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       paintSigns(line, d, t);
     }
     document.getElementById("clockTime").textContent = fmtClock(t);
-    renderTabs(t);
+    const now = Date.now();
+    renderTabs(t, now);
+    renderBoard(now);
 
     const line = primaryLine(), dir = dirOf(line), d = decisions.get(line.id);
     if (!rows.length) return;
@@ -1087,14 +1097,19 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     state.lastTone = d.tone;
   }
 
-  function renderTabs(t) {
+  function renderTabs(t, now) {
     if (!tabsEl) return;
     tabsEl.querySelectorAll("button").forEach(b => {
       const line = lineById(b.dataset.line), dir = dirOf(line), d = decisions.get(line.id), mi = mineIdx(line);
       let txt = "";
-      if (state.mode === "plan" && mi != null && d.trip && d.tone !== "gone") {
-        const e = etaAt(dir, d.trip, mi, t);
-        txt = e > 0 ? fmtEta(e) : "כאן";
+      if (state.mode === "plan" && mi != null) {
+        const arrivals = boardArrivals(dir.stops[mi], now);
+        const next = arrivals.find(({ v }) => String(v.line) === String(dir.line_ref));
+        if (next) txt = boardEta(next.eta);
+        else {
+          const etas = d.trips.filter(x => !x.unseen).map(x => etaAt(dir, x, mi, t)).filter(e => e > -20);
+          txt = etas.length ? "הערכה: " + fmtEta(Math.min(...etas)) : "אין בדרך";
+        }
       } else {
         const n = d.trips.filter(x => isActive(x) && !x.unseen).length;
         txt = n ? `${n} בדרך` : "אין בדרך";
@@ -1471,7 +1486,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         closeSettings();
         state.pickingHome = true;
         document.body.classList.add("picking-home");
-        if (!isSide()) { snap = 0; applySheet(); }
+        if (!isSide()) { snap = 1; applySheet(); }
         toast("לחצו על המפה במקום שממנו יוצאים (למשל הבית)");
         return;
       }
@@ -1508,6 +1523,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
 
   // ---------- Full screen: tap to start, deliberate long-press to leave ----------
   const splash = document.getElementById("splash");
+  splash.querySelector(".sp-bus").innerHTML = vehSvg("#23bda6");
   const fsPill = document.getElementById("fsPill");
   const fsSupported = !!(root.requestFullscreen || root.webkitRequestFullscreen);
   const isInstalled = matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches || navigator.standalone;
