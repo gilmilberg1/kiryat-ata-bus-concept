@@ -497,50 +497,17 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
 /* ---------- Start screen & full screen ---------- */
 .splash {
-  position: fixed; inset: 0; z-index: 2000; display: flex; align-items: flex-end; justify-content: center;
-  padding: 24px 16px calc(20px + env(safe-area-inset-bottom));
-  /* The live map stays visible behind, softly blurred, fading to white where the card sits */
-  background: linear-gradient(180deg, rgba(248, 250, 252, .05) 0%, rgba(248, 250, 252, .25) 40%, rgba(248, 250, 252, .9) 100%);
-  -webkit-backdrop-filter: blur(2px) saturate(1.15); backdrop-filter: blur(2px) saturate(1.15);
-  transition: opacity .45s ease;
+  position: fixed; inset: 0; z-index: 2000; background: #03132d;
+  display: grid; place-items: center;
 }
-.splash.out { opacity: 0; pointer-events: none; }
-.sp-card {
-  width: min(420px, 100%); padding: 20px 18px 18px; border-radius: 28px; background: #fff; color: var(--ink);
-  box-shadow: 0 30px 60px -20px rgba(15, 23, 42, .4), 0 2px 8px rgba(15, 23, 42, .08);
-  animation: spUp .6s cubic-bezier(.2, .8, .2, 1) both; transition: transform .45s cubic-bezier(.4, 0, .6, 1);
-}
-.splash.out .sp-card { transform: translateY(70px); }
-@keyframes spUp { from { transform: translateY(60px); opacity: 0; } }
-.sp-brand { display: flex; align-items: center; gap: 14px; }
-.sp-icon { width: 62px; height: 62px; border-radius: 17px; flex: none; box-shadow: 0 10px 24px -8px rgba(22, 163, 74, .7); }
-.sp-brand h1 { margin: 0; font-size: 22px; font-weight: 800; line-height: 1.2; }
-.sp-brand p { margin: 3px 0 0; display: flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--muted); }
-.sp-live { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; animation: spPulse 1.8s infinite; }
-@keyframes spPulse { 0% { box-shadow: 0 0 0 0 rgba(22, 163, 74, .55); } 80%, 100% { box-shadow: 0 0 0 9px rgba(22, 163, 74, 0); } }
-.sp-lines { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
-.sp-lines:empty { display: none; }
-.sp-lines li {
-  display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px; background: #f8fafc;
-  border: 1px solid var(--line); animation: spUp .6s cubic-bezier(.2, .8, .2, 1) both;
-}
-.sp-lines li:nth-child(2) { animation-delay: .06s; } .sp-lines li:nth-child(3) { animation-delay: .12s; }
-.sp-lines b { min-width: 42px; padding: 4px 9px; border-radius: 9px; background: var(--c); color: #fff; text-align: center; font-weight: 800; font-size: 15px; }
-.sp-lines span { flex: 1; min-width: 0; font-weight: 700; font-size: 14.5px; }
-.sp-lines em { font-style: normal; font-size: 12px; color: var(--muted); white-space: nowrap; }
-.sp-lines li.idle span { color: var(--muted); font-weight: 500; }
+.sp-art { position: relative; width: min(288px, 80vw, 60vh); }
+.sp-art img { display: block; width: 100%; }
 .sp-go {
-  margin-top: 16px; width: 100%; height: 56px; border-radius: 16px; background: #16a34a; color: #fff;
-  font-size: 18px; font-weight: 800; box-shadow: 0 14px 30px -12px rgba(22, 163, 74, .85); transition: transform .12s;
+  position: absolute; bottom: max(6vh, env(safe-area-inset-bottom), 18px);
+  min-width: 120px; min-height: 46px; border-radius: 24px;
+  background: #9ffae2; color: #03132d; font-size: 17px; font-weight: 700;
 }
-.sp-go:active { transform: scale(.98); }
-.sp-ios { margin: 12px 0 0; font-size: 12.5px; color: var(--muted); text-align: center; }
-@media (orientation: landscape) and (max-height: 560px) {
-  .splash { align-items: center; justify-content: flex-start; padding: 12px max(16px, env(safe-area-inset-right)); }
-  .sp-card { width: min(380px, 52vw); padding: 14px 14px 12px; }
-  .sp-lines { margin-top: 10px; gap: 6px; } .sp-lines li { padding: 6px 10px; }
-  .sp-go { height: 46px; margin-top: 10px; }
-}
+@media (display-mode: standalone), (display-mode: fullscreen) { .sp-go { display: none; } }
 .fs-pill {
   position: fixed; z-index: 900; top: calc(max(10px, env(safe-area-inset-top)) + 62px); left: 50%; transform: translateX(-50%);
   height: 36px; padding: 0 14px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 700; box-shadow: var(--shadow);
@@ -771,8 +738,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 @keyframes standing { 50% { opacity: .45; } }
 .sp-lines.shown li { animation: none; }
 
-/* =====================================================================
-   v22: one-answer hero, places, "on my way", night mode, big text, first-time guide
+/* ==============================================================   v22: one-answer hero, places, "on my way", night mode, big text, first-time guide
    ===================================================================== */
 :root { --surface: #fff; }
 
@@ -964,3 +930,6 @@ html.night { --ink: #e5e7eb; --muted: #94a3b8; --line: #263244; --bg: #0b1220; -
 .night .hero.tone-shabbat { --tone: #a78bfa; }
 .night.big-text { --muted: #cbd5e1; }
 .hero.no-ring .hero-away { align-self: flex-start; }
+=======
+.sheet-grip-only .handle { margin-top: 10px; }
+.sheet-grip-only #mineCards, .sheet-grip-only .sheet-body { visibility: hidden; }
