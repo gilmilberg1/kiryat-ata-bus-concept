@@ -1,0 +1,114 @@
+<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;700;800;900&family=Frank+Ruhl+Libre:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ec;font-family:Heebo,sans-serif;padding:36px;display:flex;gap:36px;align-items:flex-start}
+.col{display:flex;flex-direction:column;align-items:center;gap:18px}
+.label{font:800 22px Heebo;color:#111}
+.sub{font:400 15px Heebo;color:#555;margin-top:-12px}
+.icon{width:180px;height:180px;border-radius:42px;overflow:hidden;box-shadow:0 18px 40px -16px rgba(0,0,0,.45)}
+.phone{width:390px;height:844px;border-radius:44px;overflow:hidden;position:relative;box-shadow:0 30px 60px -20px rgba(0,0,0,.45);border:10px solid #111}
+
+/* ===== A: LED stop sign (night) ===== */
+.a-ic{background:#0b0b0d;display:grid;place-items:center;position:relative}
+.a-ic .led{font:900 92px/1 Heebo;color:#ffb020;letter-spacing:-2px;text-shadow:0 0 18px rgba(255,176,32,.7);
+  -webkit-mask:radial-gradient(circle,#000 58%,transparent 62%) 0 0/9px 9px;mask:radial-gradient(circle,#000 58%,transparent 62%) 0 0/9px 9px}
+.a-ic .bar{position:absolute;bottom:26px;left:30px;right:30px;height:6px;border-radius:3px;background:#ffb020;opacity:.9;box-shadow:0 0 12px #ffb020}
+.a{background:#0b0b0d;color:#ffb020;display:flex;flex-direction:column;padding:70px 26px 34px}
+.a .top{display:flex;justify-content:space-between;color:#8a8a90;font:500 15px Heebo}
+.a .stop{margin-top:26px;color:#f3f3f3;font:700 26px Heebo}
+.a .stop small{display:block;color:#8a8a90;font:400 15px Heebo;margin-top:4px}
+.a .rows{margin-top:34px;display:flex;flex-direction:column;gap:2px}
+.a .row{display:flex;align-items:center;gap:14px;padding:16px 4px;border-bottom:1px solid #222}
+.a .dot{font-weight:900;text-shadow:0 0 10px rgba(255,176,32,.6);-webkit-mask:radial-gradient(circle,#000 58%,transparent 62%) 0 0/4px 4px;mask:radial-gradient(circle,#000 58%,transparent 62%) 0 0/4px 4px}
+.a .ln{font-size:40px;min-width:70px}
+.a .to{flex:1;color:#cfcfd4;font:500 16px Heebo}
+.a .min{font-size:44px}
+.a .min i{font-style:normal;font-size:18px;margin-right:4px}
+.a .go{margin-top:auto;height:60px;border-radius:14px;border:2px solid #ffb020;color:#ffb020;font:800 19px Heebo;display:grid;place-items:center;box-shadow:0 0 24px -6px rgba(255,176,32,.6) inset}
+.a .live{display:inline-flex;align-items:center;gap:6px}.a .live b{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 8px #22c55e}
+
+/* ===== B: Editorial minimal (paper) ===== */
+.b-ic{background:#f4efe6;position:relative}
+.b-ic svg{width:100%;height:100%}
+.b{background:#f4efe6;color:#141414;padding:74px 30px 34px;display:flex;flex-direction:column}
+.b .k{font:500 15px Heebo;letter-spacing:.5px;color:#7a7266}
+.b h1{font:900 46px/1.05 'Frank Ruhl Libre',serif;margin-top:14px}
+.b .big{margin-top:46px;display:flex;align-items:flex-end;gap:10px}
+.b .big b{font:900 168px/.8 'Frank Ruhl Libre',serif;color:#141414}
+.b .big span{font:700 26px Heebo;padding-bottom:12px}
+.b .what{margin-top:14px;font:400 18px/1.5 Heebo;color:#3a3630}
+.b .what u{text-decoration:none;border-bottom:3px solid #ff5a1f}
+.b .route{margin-top:40px;height:90px}
+.b .go{margin-top:auto;display:flex;justify-content:space-between;align-items:center;border-top:2px solid #141414;padding-top:18px;font:800 20px Heebo}
+.b .go i{font-style:normal;width:52px;height:52px;border-radius:50%;background:#ff5a1f;color:#fff;display:grid;place-items:center;font-size:24px}
+
+/* ===== C: Bold yellow pop ===== */
+.c-ic{background:#ffd60a;position:relative}
+.c-ic svg{width:100%;height:100%}
+.c{background:#ffd60a;color:#111;padding:64px 22px 28px;display:flex;flex-direction:column}
+.c .brand{display:flex;align-items:center;gap:10px;font:900 22px Heebo}
+.c .brand i{width:38px;height:38px;border-radius:11px;background:#111;display:grid;place-items:center}
+.c h1{margin-top:40px;font:900 60px/1.15 Heebo;letter-spacing:-1.5px}
+.c h1 em{font-style:normal;background:#111;color:#ffd60a;padding:0 12px 4px;border-radius:14px;display:inline-block;line-height:1.05;margin-top:6px}
+.c .cards{margin-top:34px;display:grid;gap:10px}
+.c .card{background:#111;color:#fff;border-radius:20px;padding:14px 16px;display:flex;align-items:center;gap:12px}
+.c .card b{background:#ffd60a;color:#111;border-radius:10px;padding:6px 10px;font:900 20px Heebo;min-width:52px;text-align:center}
+.c .card span{flex:1;font:500 15px Heebo;color:#d4d4d8}
+.c .card strong{font:900 28px Heebo}.c .card strong small{font:700 14px Heebo;margin-right:3px}
+.c .go{margin-top:auto;height:64px;border-radius:20px;background:#111;color:#ffd60a;font:900 21px Heebo;display:flex;align-items:center;justify-content:center;gap:10px}
+</style></head><body>
+
+<div class="col">
+  <div class="label">א · שלט תחנה לילי</div><div class="sub">כמו השלט האלקטרוני בתחנה</div>
+  <div class="icon a-ic" id="iconA"><div class="led">21</div><div class="bar"></div></div>
+  <div class="phone a" id="phoneA">
+    <div class="top"><span class="live"><b></b>זמן אמת</span><span>21:17</span></div>
+    <div class="stop">כנרת/העצמאות<small>התחנה שלך · יציאה מהקריה</small></div>
+    <div class="rows">
+      <div class="row"><span class="dot ln">21</span><span class="to">ת. רכבת חוצות המפרץ</span><span class="dot min">4<i>דק׳</i></span></div>
+      <div class="row"><span class="dot ln">22</span><span class="to">מרכזית הקריות</span><span class="dot min">11<i>דק׳</i></span></div>
+      <div class="row"><span class="dot ln">26</span><span class="to">דגניה/חוף קרית חיים</span><span class="dot min">19<i>דק׳</i></span></div>
+    </div>
+    <div class="go">כניסה</div>
+  </div>
+</div>
+
+<div class="col">
+  <div class="label">ב · נקי ועיתונאי</div><div class="sub">נייר, טיפוגרפיה גדולה, נגיעת כתום</div>
+  <div class="icon b-ic" id="iconB"><svg viewBox="0 0 180 180">
+    <path d="M28 130 C 60 130, 60 56, 96 56 S 140 100, 152 50" fill="none" stroke="#141414" stroke-width="14" stroke-linecap="round"/>
+    <circle cx="28" cy="130" r="13" fill="#f4efe6" stroke="#141414" stroke-width="7"/>
+    <circle cx="111" cy="64" r="16" fill="#ff5a1f"/>
+  </svg></div>
+  <div class="phone b" id="phoneB">
+    <div class="k">קרית אתא · קו 21 · כנרת/העצמאות</div>
+    <h1>מתי<br>לצאת?</h1>
+    <div class="big"><b>4</b><span>דקות</span></div>
+    <div class="what">האוטובוס <u>שלוש תחנות</u> ממך.<br>צאו מהבית בעוד 4 דקות ותגיעו בדיוק.</div>
+    <svg class="route" viewBox="0 0 330 90"><path d="M10 70 C 80 70, 90 20, 170 20 S 280 60, 320 30" fill="none" stroke="#141414" stroke-width="5" stroke-linecap="round"/><circle cx="10" cy="70" r="8" fill="#f4efe6" stroke="#141414" stroke-width="4"/><circle cx="250" cy="44" r="8" fill="#f4efe6" stroke="#141414" stroke-width="4"/><circle cx="150" cy="22" r="11" fill="#ff5a1f"/></svg>
+    <div class="go"><span>בואו נתחיל</span><i>←</i></div>
+  </div>
+</div>
+
+<div class="col">
+  <div class="label">ג · צהוב נועז</div><div class="sub">צבעוני, שמח, כמו מותג עירוני</div>
+  <div class="icon c-ic" id="iconC"><svg viewBox="0 0 180 180">
+    <rect x="34" y="40" width="112" height="86" rx="22" fill="#111"/>
+    <rect x="48" y="54" width="84" height="34" rx="9" fill="#ffd60a"/>
+    <circle cx="60" cy="128" r="14" fill="#111" stroke="#ffd60a" stroke-width="6"/>
+    <circle cx="120" cy="128" r="14" fill="#111" stroke="#ffd60a" stroke-width="6"/>
+    <path d="M90 66 v12 l8 5" fill="none" stroke="#111" stroke-width="6" stroke-linecap="round"/>
+  </svg></div>
+  <div class="phone c" id="phoneC">
+    <div class="brand"><i><svg width="22" height="22" viewBox="0 0 180 180"><rect x="34" y="40" width="112" height="86" rx="22" fill="#ffd60a"/><circle cx="60" cy="128" r="16" fill="#ffd60a"/><circle cx="120" cy="128" r="16" fill="#ffd60a"/></svg></i>אוטובוס קריה</div>
+    <h1>האוטובוס<br>שלך <em>בדרך</em></h1>
+    <div class="cards">
+      <div class="card"><b>21</b><span>לתחנה שלך</span><strong>4<small>דק׳</small></strong></div>
+      <div class="card"><b>22</b><span>3 אוטובוסים בדרך</span><strong>11<small>דק׳</small></strong></div>
+      <div class="card"><b>26</b><span>אחד בדרך</span><strong>19<small>דק׳</small></strong></div>
+    </div>
+    <div class="go">יאללה ←</div>
+  </div>
+</div>
+</body></html>

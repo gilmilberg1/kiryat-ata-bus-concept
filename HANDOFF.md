@@ -1,0 +1,88 @@
+# Handoff: where the project stands (2026-12-03)
+
+Read [`README.md`](README.md) first for the architecture. This file covers status, open decisions and how to work with the owner.
+
+## Working with the owner
+
+- **Language:** speak to the owner in **simple, plain Hebrew**. Use short answers with no jargon. They said explicitly
+  that technical language and English were hard to follow. Explain *what changes for them*, not how the code works.
+- **Publishing:** they gave **standing permission to publish to the live site without asking each time**. That means
+  pushing to `main`, which is what GitHub Pages serves. Still test before publishing, and bump `?v=` in `index.html`.
+- **What they want from the app:** see the lines they chose, where the buses are in real time, timetables and routes,
+  and above all *when to leave home*.
+- **Preferences they have shown:**
+  - Real data over estimates, but they *asked for* the estimated position between fixes (see below).
+  - Honest status (LIVE vs. estimated).
+  - Little clutter.
+  - A polished, high-quality look. They react strongly to designs they find ugly.
+- **App store:** they don't want Play Store publishing. They install it on their own Android phone from Chrome
+  ("Install app"), which creates a real installed app (WebAPK). Chrome reports the site as installable with no errors
+  (checked via CDP `Page.getInstallabilityErrors`).
+
+## ⏳ Open decision: new icon + start screen (waiting for the owner)
+
+The owner rejected the current start screen (live map blurred behind a white card) and the current green icon as "קשים
+מנשוא" (unbearable). Three completely different directions were mocked up and sent to them:
+[`docs/design-concepts/concepts.png`](docs/design-concepts/concepts.png) (source: `concepts.html`).
+
+- **א · Night stop sign:** black background, amber dot-matrix (LED) numerals like the electronic sign at the stop. The
+  start screen *is* the live board of your stop.
+- **ב · Clean editorial:** cream "paper" background, serif headline (Frank Ruhl Libre), one orange accent. The start
+  screen answers one question, big: "מתי לצאת? 4 דקות" ("when to leave? 4 minutes").
+- **ג · Bold yellow:** `#ffd60a` background with black, a chunky urban-brand feel, and black cards per line.
+
+They may also mix them (icon from one, screen from another). It was offered, but not yet agreed, to restyle the whole app
+to match the chosen direction.
+
+**When they choose:**
+1. Build the icon as an SVG and render PNGs with Playwright: 192, 512, and a maskable 512 with the art inside the 80% safe
+   zone and the background full-bleed.
+2. Replace the `.splash` markup in `index.html` and its CSS block in `styles.css` (starts at `.splash {`).
+3. Keep the splash logic in `main.js`, near `// ---------- Full screen: tap to start`:
+   - The splash exists only to get the user gesture that browser fullscreen requires.
+   - It is removed automatically when the app runs installed (`isInstalled`).
+   - The live line rows come from `lineNext(line)`.
+4. Update `manifest.webmanifest`: `background_color` and `theme_color` match the installed app's launch screen. Bump the
+   `?v=2` on the icons.
+5. Tell the owner to remove and reinstall the app to see the new icon.
+
+## Done and live (latest first)
+
+| Area | What's there |
+|---|---|
+| Start screen + icon (v21) | Live map blurred behind a white card with live rows per line, plus a green icon with a maskable version. **Rejected by the owner, see above.** |
+| Estimated position (v20) | Between fixes, buses move along the route at the timetable's pace (capped), and markers glide instead of jumping. |
+| Standing detection (v20) | Two fixes at the same spot mean the bus is standing. It holds position, and the labels say "עומד בתחנה X כבר 0:35" (standing at stop X for 0:35) or "עומד בדרך (רמזור/פקק)" (standing on the road, light/traffic). The stop row shows "כאן · עומד N", and the rail chip pulses. Detection needs about 30 s, so short stops aren't caught. Only checked with a mocked bus (`tools/mock-standing-bus.js`): no real bus was standing during testing. |
+| UX pack (v18–19) | Line picker opens over the map (not over the panel) and shows the next bus per line, with idle lines greyed. The side panel can be resized by dragging its edge, or hidden (with a button to bring it back). On the phone, a swipe on the list moves the sheet. The bus callout is shifted to stay on screen. |
+| Live stop board (v18) | All lines at my stop, with MoT ETAs, from the relay. |
+| Leave-now alerts (v18) | "עוד 2 דק׳ יוצאים" (2 more minutes to leave) and then "צאו עכשיו!" (leave now!), with vibration plus a system notification when the app is in the background. They only work while the app is open, and background timers may delay them by up to about 1 minute. |
+| Smart direction (v18) | Learns the usual direction per hour of day and opens in it, with a toast saying so. |
+| Real time (v13–17) | Cloudflare relay to curlbus (MoT SIRI) replaced Stride, which runs about 15 minutes late, as the main source. Polls every 5 s with a 5 s relay cache. Ages are shown in seconds. A bus never jumps back to an older fix. Clock skew is corrected. |
+
+Earlier work (before this session): plan/map modes, multi-line selection, stop picker, location options (walking minutes,
+home point, GPS), "catch it by car" suggestions, density and rotation settings, fullscreen handling, auto-update of
+installed phones.
+
+## Known gaps / ideas not done
+
+- **The `data.js` generator is missing from the repo.** The timetable is from 2026-11-29 and will go stale when MoT
+  changes schedules.
+  - Needed: a script that builds `KA_DATA` from the MoT GTFS for the chosen lines: departures per direction, stops with
+    offsets, shape, and legs.
+  - Stride's `gtfs_routes` / `gtfs_rides` endpoints can identify `line_ref`s. For example, line 80 has `line_ref` 3935/3932
+    and line 80א has 3936/3934, and each runs once a day per direction.
+- **Two ETA sources can disagree by a few minutes.** The hero card uses the app's own position + timetable estimate, while
+  the stop board uses MoT's ETA. The owner was told about this, and may later want the hero to use the MoT ETA.
+- **Background alerts with the app fully closed** would need Web Push. That's possible with the existing Worker plus Cron
+  Triggers and VAPID keys. It was suggested but not requested.
+- **No real automated tests:** only the Playwright scripts in `tools/`. Before each publish, check at three sizes (phone
+  390×844, wide 1280×800, landscape 844×390).
+
+## Accounts and access (no secrets in the repo)
+
+| What | Where |
+|---|---|
+| Site | GitHub Pages of this repo, served from `main`. |
+| Worker `bus-relay` | The owner's Cloudflare account. Redeploy by pasting into the dashboard, or via the API with a Workers-edit token (the owner can create one: Profile → API Tokens → "Edit Cloudflare Workers" template). |
+| Upstream data | `curlbus.app`: free, no key, but **no CORS**, which is why the Worker exists. Fallback is the Open Bus Stride API: free, no key. |
+| Map | OpenFreeMap tiles (`tiles.openfreemap.org`), MapLibre + Leaflet from unpkg. |
