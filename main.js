@@ -258,6 +258,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     }
     return out;
   }
+  const lastFix = new Map();   // newest fix seen per bus, so an older cached answer never pulls a bus backwards
+  let clockSkew = 0;           // phone clock minus server clock (ms): ages must not depend on a wrong phone clock
   async function pollRelay(dirs) {
     const stops = [...new Set(dirs.flatMap(probeStops))];
     const chunks = [];
@@ -265,19 +267,27 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 20000);
     try {
       const answers = await Promise.all(chunks.map(async c => {
+        const sent = Date.now();
         const res = await fetch(`${RELAY}?stops=${c.join(",")}`, { cache: "no-store", signal: ctrl.signal });
         if (!res.ok) throw new Error(res.status);
-        return res.json();
+        const body = await res.json(), got = Date.now();
+        if (body.at) clockSkew = (sent + got) / 2 - Date.parse(body.at);
+        return body;
       }));
       const visits = answers.flatMap(a => a.visits || []);
+      for (const [k, v] of lastFix) if (Date.now() - v.fix > 1800e3) lastFix.delete(k);
       for (const dir of dirs) {
         const best = new Map(); // the same bus shows up at several stops: keep its newest fix
         for (const v of visits) {
           if (String(v.line) !== String(dir.line_ref) || v.lat == null) continue;
-          const fix = parseTs(v.fix).getTime();
+          const fix = parseTs(v.fix).getTime() + clockSkew; // in phone-clock time
           if (!(Math.abs(fix - Date.now()) < 3600e3)) continue;
           const k = v.trip + "|" + v.vehicle;
           if (!best.has(k) || best.get(k).fix < fix) best.set(k, Object.assign({}, v, { fix }));
+        }
+        for (const [k, v] of best) {
+          const prev = lastFix.get(k);
+          if (prev && prev.fix > v.fix) best.set(k, prev); else lastFix.set(k, v);
         }
         const trips = new Map();
         for (const [k, v] of best) addTrip(trips, gpsTrip(dir, ilSeconds(parseTs(v.departed)), ilSeconds(new Date(v.fix)), v.lat, v.lon), k);
