@@ -46,6 +46,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   const fmtClock = s => { s = Math.floor(s); return String(Math.floor(s / 3600) % 24).padStart(2, "0") + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0"); };
   const mins = s => Math.max(1, Math.round(s / 60));
   const ago = s => s < 60 ? `${Math.max(5, Math.round(s / 5) * 5)} שנ׳` : `${mins(s)} דק׳`; // "picked up N ago"
+  const fmtDur = s => s < 60 ? `${Math.max(5, Math.round(s / 5) * 5)} שנ׳` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")} דק׳`;
   const fmtEta = s => s < 45 ? "מגיע" : mins(s) + " דק׳";
 
   const lineById = id => DATA.lines.find(l => l.id === id);
@@ -174,16 +175,29 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       const key = g ? `${dep}|${g.id}` : `${dep}`;
       if (seenKeys.has(key)) return [];
       seenKeys.add(key);
-      const delay = g ? g.delay : 0;
+      let delay = g ? g.delay : 0, stillFor = null, held = false;
+      // Estimated position "now": from the last fix, keep going at the timetable's pace, but not more than a
+      // plausible distance (14 m/s, at most 700 m). A bus that is standing stays where it stands.
+      if (g && t - dep - delay > 0) {
+        const age = Math.max(0, t - g.rec);
+        let dEst;
+        if (g.still != null) { dEst = g.d; stillFor = Math.max(0, t - g.still); held = true; }
+        else dEst = Math.max(g.d, Math.min(distAtElapsed(dir, t - dep - delay), g.d + Math.min(age * 14, 700)));
+        delay = t - dep - schedOffsetAt(dir, dEst);
+      }
       const e = t - dep - delay;
       let lastIdx = -1;
       for (let j = 0; j < dir.off.length && dir.off[j] <= e; j++) lastIdx = j;
-      const atIdx = lastIdx >= 0 && e - dir.off[lastIdx] < 20 ? lastIdx : null;
-      const phase = e < 0 ? "waiting" : e > dir.dur + 20 ? "done" : atIdx != null ? "stop" : "moving";
+      let atIdx = lastIdx >= 0 && e - dir.off[lastIdx] < 20 ? lastIdx : null;
+      if (held) {
+        const near = dir.stopD.findIndex(sd => Math.abs(sd - g.d) < 40);
+        atIdx = near >= 0 ? near : null;
+      }
+      const phase = e < 0 ? "waiting" : e > dir.dur + 20 ? "done" : (atIdx != null || held) ? "stop" : "moving";
       const age = g ? Math.max(0, t - g.rec) : null;
       // Scheduled, should be well on its way, but no GPS while the feed works: it may not be running at all.
       const unseen = !g && !DEMO && !!live && !live.error && e > 480 && phase !== "done";
-      return [{ dep, key, delay, gps: g, age, fresh: !!g && age <= GPS_FRESH, unseen, e, d: distAtElapsed(dir, e), lastIdx, nextIdx: lastIdx + 1, atIdx, phase }];
+      return [{ dep, key, delay, gps: g, age, fresh: !!g && age <= GPS_FRESH, unseen, stillFor, e, d: held ? g.d : distAtElapsed(dir, e), lastIdx, nextIdx: lastIdx + 1, atIdx, phase }];
     });
   }
   const etaAt = (dir, trip, j, t) => trip.dep + trip.delay + dir.off[j] - t;
@@ -241,7 +255,16 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     delay = Math.max(-600, Math.min(2400, delay));
     return { dep, delay, rec, d };
   }
-  const addTrip = (trips, x, id) => { if (!trips.has(x.dep)) trips.set(x.dep, []); trips.get(x.dep).push({ id, delay: x.delay, rec: x.rec, d: x.d }); };
+  const addTrip = (trips, x, id) => { if (!trips.has(x.dep)) trips.set(x.dep, []); trips.get(x.dep).push({ id, delay: x.delay, rec: x.rec, d: x.d, still: x.still == null ? null : x.still }); };
+  // Two fixes in a row at the same spot = the bus is standing (at a stop, a light, in traffic). Remember since when.
+  const motion = new Map();
+  function trackMotion(k, x) {
+    const m = motion.get(k);
+    if (m && x.rec > m.rec) x.still = Math.abs(x.d - m.d) < 25 ? (m.still != null ? m.still : m.rec) : null;
+    else x.still = m && x.rec === m.rec ? m.still : null;
+    if (!m || x.rec >= m.rec) motion.set(k, { rec: x.rec, d: x.d, still: x.still });
+    return x;
+  }
   const parseTs = s => new Date(String(s).replace(" ", "T")); // curlbus: "2026-12-03 18:06:24+02:00" (Safari needs the T)
 
   // Real time: a stop lists only buses due within ~30 minutes, so ask a few stops spread along the route.
@@ -275,7 +298,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         return body;
       }));
       const visits = answers.flatMap(a => a.visits || []);
-      for (const [k, v] of lastFix) if (Date.now() - v.fix > 1800e3) lastFix.delete(k);
+      for (const [k, v] of lastFix) if (Date.now() - v.fix > 1800e3) { lastFix.delete(k); motion.delete(k); }
       for (const dir of dirs) {
         const best = new Map(); // the same bus shows up at several stops: keep its newest fix
         for (const v of visits) {
@@ -290,7 +313,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
           if (prev && prev.fix > v.fix) best.set(k, prev); else lastFix.set(k, v);
         }
         const trips = new Map();
-        for (const [k, v] of best) addTrip(trips, gpsTrip(dir, ilSeconds(parseTs(v.departed)), ilSeconds(new Date(v.fix)), v.lat, v.lon), k);
+        for (const [k, v] of best) addTrip(trips, trackMotion(k, gpsTrip(dir, ilSeconds(parseTs(v.departed)), ilSeconds(new Date(v.fix)), v.lat, v.lon)), k);
         state.gps.set(dir.line_ref, { trips, at: Date.now(), error: false, src: "live" });
       }
     } finally { clearTimeout(timer); }
@@ -1009,7 +1032,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     if (trip && trip.gps) {
       const dl = trip.delay, late = dl > 90 ? `מאחר ${mins(dl)} דק׳` : dl < -90 ? `מקדים ${mins(-dl)} דק׳` : "בזמן";
       return trip.fresh
-        ? { cls: "live", badge: "LIVE", txt: `האוטובוס נקלט ב-GPS לפני ${ago(trip.age)} · ${late}` }
+        ? { cls: "live", badge: "LIVE", txt: `האוטובוס נקלט ב-GPS לפני ${ago(trip.age)} · ${trip.stillFor != null && trip.stillFor >= 10 ? `עומד כבר ${fmtDur(trip.stillFor)}` : late}` }
         : { cls: "stale", badge: "GPS ישן", txt: `המיקום האחרון התקבל לפני ${ago(trip.age)} · ${late} · ייתכן שכבר לא מדויק` };
     }
     if (trip && trip.unseen) return { cls: "none", badge: "לא מאותר", txt: "האוטובוס הזה לא משדר GPS — ייתכן שלא יצא. הזמן לפי לוח הזמנים בלבד" };
@@ -1020,6 +1043,10 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const mi = state.mode === "plan" ? mineIdx(line) : null;
     if (trip.phase === "waiting") return `יוצא ב-${fmtClock(trip.dep + trip.delay)}`;
     if (trip.phase === "done") return "סיים מסלול";
+    if (trip.stillFor != null && trip.stillFor >= 10) {
+      const where = trip.atIdx != null ? (mi === trip.atIdx ? "בתחנה שלך" : `בתחנה ${dir.stops[trip.atIdx][1]}`) : "בדרך (רמזור/פקק)";
+      return `עומד ${where} כבר ${fmtDur(trip.stillFor)}`;
+    }
     if (mi != null && trip.atIdx === mi) return "בתחנה שלך";
     if (mi != null && trip.lastIdx < mi) return `${mins(etaAt(dir, trip, mi, t))} דק׳ אליך`;
     return trip.atIdx != null ? "עוצר בתחנה" : `הבאה: ${dir.stops[Math.min(trip.nextIdx, dir.stops.length - 1)][1]}`;
@@ -1100,6 +1127,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       }
       chips[k].style.top = top + "px";
       chips[k].classList.toggle("est", !trip.fresh);
+      chips[k].classList.toggle("standing", trip.stillFor != null && trip.stillFor >= 10);
     });
   }
 
@@ -1116,8 +1144,9 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       row.classList.toggle("next", !!trip && i === trip.nextIdx && trip.phase !== "done");
       const eta = trip ? etaAt(dir, trip, i, t) : 0;
       row.querySelector(".tl-eta").innerHTML = passed ? "✓"
-        : trip.atIdx === i ? `${trip.fresh ? `<span class="rt"><i></i><i></i></span>` : ""}כאן`
-        : `${trip.fresh ? `<span class="rt"><i></i><i></i></span>` : `<span class="est-ic">${CLOCK_SVG}</span>`}${fmtEta(eta)}<small>${fmtClock(t + eta)}</small>`;
+        : trip.atIdx === i ? `${trip.fresh ? `<span class="rt"><i></i><i></i></span>` : ""}כאן${trip.stillFor != null && trip.stillFor >= 10 ? `<small>עומד ${fmtDur(trip.stillFor)}</small>` : ""}`
+        : `${trip.fresh ? `<span class="rt"><i></i><i></i></span>` : `<span class="est-ic">${CLOCK_SVG}</span>`}${fmtEta(eta)}<small>${
+          trip.atIdx == null && i === trip.nextIdx && trip.stillFor != null && trip.stillFor >= 10 ? `עומד בדרך ${fmtDur(trip.stillFor)}` : fmtClock(t + eta)}</small>`;
     });
     passedToggle.hidden = passedCount < 2;
     passedToggle.textContent = state.showPassed ? "הסתר תחנות שעברו" : passedCount === 2 ? "תחנה אחת שעברה" : `${passedCount - 1} תחנות שעברו`;
@@ -1133,7 +1162,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       row.classList.remove("passed", "collapsed", "mine", "catch");
       row.classList.toggle("next", !!best && be < 90);
       row.querySelector(".tl-eta").innerHTML = !best ? "—"
-        : `${best.fresh ? `<span class="rt"><i></i><i></i></span>` : `<span class="est-ic">${CLOCK_SVG}</span>`}${be > 5940 ? fmtClock(t + be) : fmtEta(be)}<small>${fmtClock(t + be)}</small>`;
+        : `${best.fresh ? `<span class="rt"><i></i><i></i></span>` : `<span class="est-ic">${CLOCK_SVG}</span>`}${best.atIdx === i ? "כאן" : be > 5940 ? fmtClock(t + be) : fmtEta(be)}<small>${
+          best.stillFor != null && best.stillFor >= 10 && (best.atIdx === i || (best.atIdx == null && best.nextIdx === i)) ? `עומד ${best.atIdx === i ? "" : "בדרך "}${fmtDur(best.stillFor)}` : fmtClock(t + be)}</small>`;
     });
     const active = d.trips.filter(x => isActive(x) && !x.unseen);
     railChips(active);
@@ -1259,8 +1289,12 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
           v = { marker, ghost: null, hdg: null };
           vehicles.set(key, v);
         }
-        // GPS buses are drawn exactly where they were last seen, never pushed forward by the timetable.
-        const pos = trip.gps ? trip.gps.d : trip.d;
+        // Estimated position, eased so a new fix makes the bus glide rather than jump (big corrections still snap).
+        const nowMs = performance.now();
+        if (v.pos == null || Math.abs(trip.d - v.pos) > 400) v.pos = trip.d;
+        else v.pos += (trip.d - v.pos) * Math.min(1, (nowMs - (v.at || nowMs)) / 1000 * 2.5);
+        v.at = nowMs;
+        const pos = v.pos;
         const ll = pointAt(dir, pos).ll;
         v.marker.setLatLng(ll);
         const target = headingAt(dir, pos);

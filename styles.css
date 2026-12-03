@@ -735,3 +735,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   background: #fff; font: 700 13px "Heebo", sans-serif; color: #334155;
 }
 .bell-btn.is-on { border-color: #16a34a; background: #f0fdf4; color: #15803d; }
+
+/* Bus standing (two fixes at the same spot): rail chip pulses, the row says for how long */
+.tl-bus.standing { animation: standing 1.6s ease-in-out infinite; }
+@keyframes standing { 50% { opacity: .45; } }
