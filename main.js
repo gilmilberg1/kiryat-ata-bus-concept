@@ -10,6 +10,9 @@
   const CAR_MS = 8.3, PARK = 60;     // ~30 km/h in town + a minute to stop the car
   const WALK_MS = 1.25;              // ~4.5 km/h, route factor applied separately
   const STRIDE = "https://open-bus-stride-api.hasadna.org.il";
+  // Live positions in real time: our Cloudflare Worker relays curlbus.app (Ministry of Transport SIRI). See worker/.
+  // Stride (above) is only a fallback: it is an archive and runs ~15 minutes behind.
+  const RELAY = params.get("relay") || "";
   const POLL_MS = 30000;
 const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this recent; older fixes are ignored
 
@@ -225,7 +228,64 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     return { tone: "gone", chip: "אין עוד נסיעות היום", trips, trip: trips[trips.length - 1], next: dir.departures[0], access };
   }
 
-  // ---------- Live GPS from Open Bus Stride (about 5–10 minutes behind real time) ----------
+  // ---------- Live GPS ----------
+  // One GPS fix -> a bus on our route: which scheduled departure it belongs to, how late it runs, where it is.
+  function gpsTrip(dir, sched, rec, lat, lon) {
+    const near = dir.departures.reduce((b, x) => Math.abs(x - sched) < Math.abs(b - sched) ? x : b, Infinity);
+    const dep = Math.abs(near - sched) <= 300 ? near : Math.round(sched / 60) * 60;
+    const d = project(dir, lat, lon);
+    let delay = rec - (dep + schedOffsetAt(dir, d));
+    // Still at the terminus before departure time: not early, just waiting.
+    if (d < 150) delay = Math.max(0, delay);
+    delay = Math.max(-600, Math.min(2400, delay));
+    return { dep, delay, rec, d };
+  }
+  const addTrip = (trips, x, id) => { if (!trips.has(x.dep)) trips.set(x.dep, []); trips.get(x.dep).push({ id, delay: x.delay, rec: x.rec, d: x.d }); };
+  const parseTs = s => new Date(String(s).replace(" ", "T")); // curlbus: "2026-12-03 18:06:24+02:00" (Safari needs the T)
+
+  // Real time: a stop lists only buses due within ~30 minutes, so ask a few stops spread along the route.
+  const PROBE_GAP = 1500;
+  function probeStops(dir) {
+    const st = dir.stops, out = [st[st.length - 1][0]];
+    for (let i = st.length - 1; ;) {
+      const target = st[i][4] - PROBE_GAP;
+      if (target <= 300) break;
+      let j = i - 1;
+      while (j > 0 && st[j][4] > target) j--;
+      if (j <= 0) break;
+      out.push(st[j][0]); i = j;
+    }
+    return out;
+  }
+  async function pollRelay(dirs) {
+    const stops = [...new Set(dirs.flatMap(probeStops))];
+    const chunks = [];
+    for (let i = 0; i < stops.length; i += 8) chunks.push(stops.slice(i, i + 8));
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const answers = await Promise.all(chunks.map(async c => {
+        const res = await fetch(`${RELAY}?stops=${c.join(",")}`, { cache: "no-store", signal: ctrl.signal });
+        if (!res.ok) throw new Error(res.status);
+        return res.json();
+      }));
+      const visits = answers.flatMap(a => a.visits || []);
+      for (const dir of dirs) {
+        const best = new Map(); // the same bus shows up at several stops: keep its newest fix
+        for (const v of visits) {
+          if (String(v.line) !== String(dir.line_ref) || v.lat == null) continue;
+          const fix = parseTs(v.fix).getTime();
+          if (!(Math.abs(fix - Date.now()) < 3600e3)) continue;
+          const k = v.trip + "|" + v.vehicle;
+          if (!best.has(k) || best.get(k).fix < fix) best.set(k, Object.assign({}, v, { fix }));
+        }
+        const trips = new Map();
+        for (const [k, v] of best) addTrip(trips, gpsTrip(dir, ilSeconds(parseTs(v.departed)), ilSeconds(new Date(v.fix)), v.lat, v.lon), k);
+        state.gps.set(dir.line_ref, { trips, at: Date.now(), error: false, src: "live" });
+      }
+    } finally { clearTimeout(timer); }
+  }
+
+  // Fallback: Open Bus Stride (an archive, about 15 minutes behind real time).
   async function pollOne(dir) {
     const ref = dir.line_ref;
     const since = new Date(Date.now() - 25 * 60000).toISOString().slice(0, 19) + "Z";
@@ -243,28 +303,24 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         if (!latest.has(r.siri_ride__id)) latest.set(r.siri_ride__id, r);
       }
       const trips = new Map();
-      for (const r of latest.values()) {
-        const sched = ilSeconds(new Date(r.siri_ride__scheduled_start_time));
-        const near = dir.departures.reduce((b, x) => Math.abs(x - sched) < Math.abs(b - sched) ? x : b, Infinity);
-        const dep = Math.abs(near - sched) <= 300 ? near : Math.round(sched / 60) * 60;
-        const rec = ilSeconds(new Date(r.recorded_at_time));
-        const d = project(dir, r.lat, r.lon);
-        let delay = rec - (dep + schedOffsetAt(dir, d));
-        // Still at the terminus before departure time: not early, just waiting.
-        if (d < 150) delay = Math.max(0, delay);
-        delay = Math.max(-600, Math.min(2400, delay));
-        if (!trips.has(dep)) trips.set(dep, []);
-        trips.get(dep).push({ id: r.siri_ride__id, delay, rec, d });
-      }
-      state.gps.set(ref, { trips, at: Date.now(), error: false });
+      for (const r of latest.values())
+        addTrip(trips, gpsTrip(dir, ilSeconds(new Date(r.siri_ride__scheduled_start_time)), ilSeconds(new Date(r.recorded_at_time)), r.lat, r.lon), r.siri_ride__id);
+      state.gps.set(ref, { trips, at: Date.now(), error: false, src: "archive" });
     } catch (e) {
       const prev = state.gps.get(ref);
       state.gps.set(ref, { trips: prev ? prev.trips : new Map(), at: prev ? prev.at : 0, error: true });
     }
   }
-  // Stride can take close to a minute; never stack a new poll on one still running.
+  // Never stack a new poll on one still running (Stride can take close to a minute).
   let polling = null;
-  const pollGps = () => DEMO ? Promise.resolve() : polling || (polling = Promise.all(state.lines.map(id => pollOne(dirOf(lineById(id))))).finally(() => { polling = null; }));
+  async function pollAll() {
+    const dirs = state.lines.map(id => dirOf(lineById(id)));
+    if (RELAY) {
+      try { return await pollRelay(dirs); } catch (e) { /* relay down: fall back to the archive */ }
+    }
+    await Promise.all(dirs.map(pollOne));
+  }
+  const pollGps = () => DEMO ? Promise.resolve() : polling || (polling = pollAll().finally(() => { polling = null; }));
 
   // ---------- Device location (only when the user asks for it) ----------
   let watchId = null;
