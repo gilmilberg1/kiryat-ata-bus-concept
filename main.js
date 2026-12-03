@@ -12,7 +12,7 @@
   const STRIDE = "https://open-bus-stride-api.hasadna.org.il";
   // Live positions in real time: our Cloudflare Worker relays curlbus.app (Ministry of Transport SIRI). See worker/.
   // Stride (above) is only a fallback: it is an archive and runs ~15 minutes behind.
-  const RELAY = params.get("relay") || "";
+  const RELAY = params.has("relay") ? params.get("relay") : "https://bus-relay.gilmilberg1.workers.dev/";
   const POLL_MS = 30000;
 const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this recent; older fixes are ignored
 
