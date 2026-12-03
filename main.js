@@ -893,7 +893,10 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       if (!res.ok) throw new Error(res.status);
       const j = await res.json();
       Object.assign(boardState, { code, rows: j.visits || [], err: false });
-    } catch (e) { boardState.err = true; }
+    } catch (e) {
+      boardState.err = true;
+      if (boardState.code !== code) setTimeout(pollBoard, 3000); // nothing shown yet: retry soon
+    }
     boardState.busy = false;
     renderBoard();
   }
