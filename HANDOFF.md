@@ -50,6 +50,7 @@ to match the chosen direction.
 
 | Area | What's there |
 |---|---|
+| UX pack 2 (v22) | **One answer:** a big countdown in a ring that empties and changes colour; numbers animate. **"עוד N תחנות"** pill plus a row of the last 8 stops with the bus moving toward mine. **Places:** "🏠 הביתה" / "💼 לעבודה" chips save line + direction + stop (tap = go, long-press = re-save). **"יצאתי מהבית":** follows the phone's GPS while walking and says "תספיק / תזרז / לא תספיק", with vibration on change; ends itself after boarding or 45 min. **Night mode:** dark colours + dark map after sunset (setting: by hour / light / dark). **Estimate vs. sure:** timetable-only buses are see-through with a dashed ring. **Usually late:** from the Open Bus archive (`siri_rides`, last 10 days, ride duration vs. plan), shown only when there's no live GPS. **Shabbat / night texts:** "שבת שלום" (Friday afternoon → Saturday night, only buses with live GPS are shown), "לילה טוב". **First-time guide:** 3 steps (line → stop → walking minutes), can be restarted from settings. **Big text** size option. Tested in demo mode and with mocked GPS. "Usually late" and Shabbat were not seen on a real Saturday. |
 | Start screen + icon (v21) | Live map blurred behind a white card with live rows per line, plus a green icon with a maskable version. **Rejected by the owner, see above.** |
 | Estimated position (v20) | Between fixes, buses move along the route at the timetable's pace (capped), and markers glide instead of jumping. |
 | Standing detection (v20) | Two fixes at the same spot mean the bus is standing. It holds position, and the labels say "עומד בתחנה X כבר 0:35" (standing at stop X for 0:35) or "עומד בדרך (רמזור/פקק)" (standing on the road, light/traffic). The stop row shows "כאן · עומד N", and the rail chip pulses. Detection needs about 30 s, so short stops aren't caught. Only checked with a mocked bus (`tools/mock-standing-bus.js`): no real bus was standing during testing. |
@@ -71,6 +72,12 @@ installed phones.
     offsets, shape, and legs.
   - Stride's `gtfs_routes` / `gtfs_rides` endpoints can identify `line_ref`s. For example, line 80 has `line_ref` 3935/3932
     and line 80א has 3936/3934, and each runs once a day per direction.
+- **The timetable is a weekday one only.** Friday and Saturday-night schedules are not in `data.js`. v22 hides
+  timetable buses on Shabbat (Friday ~1.5 h before sunset → Saturday 1 h after sunset, from a rough monthly sunset
+  table), but Friday morning and Saturday night still show weekday times. The `data.js` generator should store
+  per-day timetables.
+- **"Usually late" is rough:** it compares the whole ride's GPS duration with the planned duration and scales it to
+  my stop. It doesn't know the start delay.
 - **Two ETA sources can disagree by a few minutes.** The hero card uses the app's own position + timetable estimate, while
   the stop board uses MoT's ETA. The owner was told about this, and may later want the hero to use the MoT ETA.
 - **Background alerts with the app fully closed** would need Web Push. That's possible with the existing Worker plus Cron

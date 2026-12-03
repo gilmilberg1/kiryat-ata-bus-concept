@@ -48,6 +48,20 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   const ago = s => s < 60 ? `${Math.max(5, Math.round(s / 5) * 5)} שנ׳` : `${mins(s)} דק׳`; // "picked up N ago"
   const fmtDur = s => s < 60 ? `${Math.max(5, Math.round(s / 5) * 5)} שנ׳` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")} דק׳`;
   const fmtEta = s => s < 45 ? "מגיע" : mins(s) + " דק׳";
+  const ilPart = (opt) => new Intl.DateTimeFormat("en-US", Object.assign({ timeZone: "Asia/Jerusalem" }, opt)).format(new Date());
+  const ilDow = () => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(ilPart({ weekday: "short" }));
+  // Approximate sunrise / sunset in Haifa (local clock hours) per month: for night mode and Shabbat.
+  const SUN = [[6.67, 17.0], [6.42, 17.42], [6.0, 18.0], [6.25, 19.17], [5.75, 19.5], [5.58, 19.75], [5.75, 19.75], [6.08, 19.33], [6.42, 18.75], [6.6, 18.0], [6.08, 16.75], [6.5, 16.67]];
+  const sunNow = () => SUN[(+ilPart({ month: "numeric" }) || 1) - 1];
+  // The stored timetable is a weekday one. From Friday afternoon to Saturday night buses don't run;
+  // only buses that are really on the road (live GPS) are shown then.
+  function shabbatNow(t) {
+    if (params.has("shabbat")) return true;
+    if (DEMO) return false;
+    const dow = ilDow(), set = sunNow()[1] * 3600;
+    return (dow === 5 && t > set - 5400) || (dow === 6 && t < set + 3600);
+  }
+  const tomorrowWord = () => ilDow() === 5 ? "אחרי השבת" : "מחר";
 
   const lineById = id => DATA.lines.find(l => l.id === id);
   const validIds = ids => (Array.isArray(ids) ? ids : []).filter(lineById);
@@ -65,6 +79,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     showPassed: false,
     picking: false,
     pickingHome: false,
+    onWay: null,                           // "I'm on my way" mode: { since } while walking to the stop
     lastTone: null,
     gps: new Map()                         // line_ref -> { trips: Map(dep -> fix), at, error }
   };
@@ -79,6 +94,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     return i < 0 ? null : i;
   };
   const saveLoc = () => store.set("loc", state.loc);
+  let obStep = 0; // first-time guide step (0 = not running)
 
   // ---------- Geometry ----------
   const R = 6371000, rad = Math.PI / 180;
@@ -92,7 +108,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     return Math.atan2(dx, dy) / rad;
   }
   const stopLL = s => [s[2], s[3]];
-  const myPoint = () => state.loc.how === "gps" ? state.gpsPos : state.loc.how === "point" ? state.loc.point : null;
+  const myPoint = () => (state.onWay || state.loc.how === "gps") ? state.gpsPos : state.loc.how === "point" ? state.loc.point : null;
   const walkSec = (from, stop) => dist(from, stopLL(stop)) * 1.3 / WALK_MS + 30;
   const accessSec = stop => { const p = myPoint(); return p ? walkSec(p, stop) : state.loc.minutes * 60; };
   const driveSec = (from, stop) => dist(from, stopLL(stop)) * 1.35 / CAR_MS + PARK;
@@ -166,8 +182,10 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   function tripsFor(dir, t) {
     const live = state.gps.get(dir.line_ref);
     // A scheduled trip can have several buses (reinforcements), and GPS can show trips the stored timetable lacks.
+    const shabbat = shabbatNow(t);
     const deps = live ? [...new Set([...dir.departures, ...live.trips.keys()])].sort((a, b) => a - b) : dir.departures;
-    const runs = deps.flatMap(dep => (live && live.trips.get(dep) || [null]).map(g => ({ dep, g })));
+    // On Shabbat the weekday timetable doesn't apply: keep only buses that really report GPS.
+    const runs = deps.flatMap(dep => (live && live.trips.get(dep) || [null]).map(g => ({ dep, g }))).filter(r => !shabbat || r.g);
     const seenKeys = new Set();
     return runs.flatMap(({ dep, g }) => {
       // A bus that stopped reporting must not keep "driving" on the map.
@@ -217,6 +235,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const dir = dirOf(line), trips = tripsFor(dir, t), mi = mineIdx(line);
     const firstActive = trips.find(isActive) || trips.find(x => x.phase === "waiting") || trips[trips.length - 1];
     if (state.mode === "map" || mi == null) return { tone: mi == null ? "pick" : "map", trips, trip: firstActive };
+    if (shabbatNow(t) && !trips.some(x => x.phase !== "done")) return { tone: "shabbat", chip: "שבת שלום", trips, trip: null, access: accessSec(dir.stops[mi]) };
     const access = accessSec(dir.stops[mi]);
     const future = trips.filter(x => etaAt(dir, x, mi, t) > -20);
     const rate = (trip, extra) => {
@@ -359,11 +378,14 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   // ---------- Device location (only when the user asks for it) ----------
   let watchId = null;
   function syncGeoWatch() {
-    const want = state.mode === "plan" && state.loc.how === "gps";
+    const want = state.mode === "plan" && (state.loc.how === "gps" || !!state.onWay);
     if (want && watchId == null && navigator.geolocation) {
       watchId = navigator.geolocation.watchPosition(
         p => { state.gpsPos = [p.coords.latitude, p.coords.longitude]; drawMe(); },
-        () => { toast("לא הצלחנו לזהות מיקום — אפשר לבחור על המפה"); },
+        () => {
+          if (state.onWay && !state.gpsPos) { setOnWay(false); toast("כדי לעקוב אחרי ההליכה צריך לאשר מיקום בדפדפן"); return; }
+          toast("לא הצלחנו לזהות מיקום — אפשר לבחור על המפה");
+        },
         { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 });
     } else if (!want && watchId != null) {
       navigator.geolocation.clearWatch(watchId);
@@ -382,22 +404,46 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }).addTo(map);
   map.attributionControl.setPrefix(false);
   map.createPane("buses").style.zIndex = 700;
-  base.getMaplibreMap().once("load", () => {
-    const gl = base.getMaplibreMap();
-    gl.getStyle().layers.forEach(l => {
-      if (l.layout && l.layout["text-field"]) gl.setLayoutProperty(l.id, "text-field", ["coalesce", ["get", "name:he"], ["get", "name"]]);
-    });
-  });
+  // Hebrew street names (again after every style change, e.g. the night map).
+  const glMap = base.getMaplibreMap();
+  const hebLabels = () => {
+    try {
+      glMap.getStyle().layers.forEach(l => {
+        if (l.layout && l.layout["text-field"]) glMap.setLayoutProperty(l.id, "text-field", ["coalesce", ["get", "name:he"], ["get", "name"]]);
+      });
+    } catch (e) { /* style still loading */ }
+  };
+  glMap.on("style.load", hebLabels);
+  glMap.once("load", hebLabels);
 
   const root = document.documentElement;
-  const DENSITY = { normal: 1, compact: .87, mini: .75 };
+  const DENSITY = { big: 1.18, normal: 1, compact: .87, mini: .75 };
   const uiScale = () => {
     const p = store.get("pref.density", "auto");
     return p === "auto" ? (Math.min(innerWidth, innerHeight) < 500 ? DENSITY.compact : 1) : DENSITY[p] || 1;
   };
   function applyDensity() {
     root.style.setProperty("--ui", uiScale());
+    root.classList.toggle("big-text", store.get("pref.density", "auto") === "big"); // large letters + stronger contrast
     updateZoomClasses();
+  }
+
+  // ---------- Night mode: dark colours and a dark map after sunset (or always / never, by choice) ----------
+  const STYLE_DAY = "https://tiles.openfreemap.org/styles/positron", STYLE_NIGHT = "https://tiles.openfreemap.org/styles/dark";
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  let mapStyle = STYLE_DAY;
+  function isNight() {
+    const p = store.get("pref.theme", "auto");
+    if (p !== "auto") return p === "dark";
+    const t = DEMO ? state.simT : nowIL(), [rise, set] = sunNow();
+    return t > (set + 0.4) * 3600 || t < rise * 3600;
+  }
+  function applyTheme() {
+    const night = isNight();
+    root.classList.toggle("night", night);
+    if (metaTheme) metaTheme.content = night ? "#0b1120" : "#0f172a";
+    const want = night ? STYLE_NIGHT : STYLE_DAY;
+    if (want !== mapStyle) { mapStyle = want; try { glMap.setStyle(want); } catch (e) {} }
   }
   function updateZoomClasses() {
     const z = map.getZoom(), c = map.getContainer();
@@ -472,7 +518,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     if (state.mode !== "plan") return;
     const p = myPoint();
     if (!p) return;
-    const home = state.loc.how === "point";
+    const home = state.loc.how === "point" && !state.onWay;
     L.marker(p, {
       interactive: false, keyboard: false, zIndexOffset: 900,
       icon: L.divIcon({ className: "", iconSize: [40, 40], html: home ? `<div class="me-home">${HOME_SVG}</div>` : `<div class="me-dot"></div>` })
@@ -694,6 +740,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     ctx.querySelectorAll("[data-dir]").forEach(b => b.addEventListener("click", () => setDir(b.dataset.dir)));
     const ch = ctx.querySelector("[data-change]");
     if (ch) ch.addEventListener("click", () => { state.picking = true; buildSheet(); if (!isSide()) { snap = 2; applySheet(); } });
+    if (state.mode === "plan") heroBox.appendChild(buildPlaces());
     heroBox.appendChild(ctx);
 
     if (state.lines.length > 1) {
@@ -715,16 +762,24 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
           <span class="chip"><i></i><span class="chip-text"></span></span>
           <span class="hero-line">${BUS_SVG}${line.id}</span>
         </div>
-        <div class="hero-main"><div class="hero-kicker"></div><div class="hero-big"><b></b><span></span></div></div>
-        <div class="hero-sub"></div>
-        <div class="hero-track"><i></i><span class="hero-track-bus">${BUS_SVG}</span><span class="hero-track-end"></span></div>
+        <div class="hero-main">
+          <div class="ring-wrap">
+            <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="53"/><circle class="ring-fg" cx="60" cy="60" r="53" pathLength="100"/></svg>
+            <div class="hero-big"><b></b><span></span></div>
+          </div>
+          <div class="hero-txt"><div class="hero-kicker"></div><div class="hero-sub"></div><div class="hero-away"></div></div>
+        </div>
+        <div class="hero-dots"><div class="hd-line"><i></i></div><div class="hd-stops"></div><span class="hd-bus">${BUS_SVG}</span></div>
+        <div class="hero-hint" hidden></div>
         <div class="live-note"><span class="src-badge"></span><span class="live-text"></span></div>
+        <button class="onway-btn" data-onway></button>
         <div class="loc-row"></div>
         <div class="bell-row"><button class="bell-btn" data-bell></button></div>
         <div class="hero-actions">
           <a class="btn btn-primary" target="_blank" rel="noopener noreferrer" data-waze></a>
           <button class="btn" data-show>הצג במפה</button>
         </div>`;
+      card.querySelector("[data-onway]").addEventListener("click", () => setOnWay(!state.onWay));
       card.querySelector("[data-show]").addEventListener("click", () => {
         const d = decisions.get(line.id);
         focusStop(d && d.catchIdx != null ? d.catchIdx : mineIdx(line), false);
@@ -793,7 +848,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const box = document.createElement("div");
     box.className = "picker";
     box.style.setProperty("--c", line.color);
-    box.innerHTML = `
+    box.innerHTML = `${obStep === 2 ? `<div class="ob-step">שלב 2 מתוך 3</div>` : ""}
       <div class="pk-title">באיזו תחנה עולים?</div>
       <div class="pk-sub">קו ${line.id} · ${dir.from.split("-")[0]} ← ${dir.to.split("-")[0]}</div>
       <button class="btn btn-primary pk-near">${PIN_SVG}התחנה הכי קרובה אליי</button>
@@ -844,6 +899,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     renderSlow();
     if (!isSide()) { snap = 0; applySheet(); }
     requestAnimationFrame(() => fitVisible(true));
+    if (obStep === 2) showOnboard(3);
   }
   const resetSignKinds = () => routes.forEach(r => r.signs.forEach(m => { const el = m.getElement && m.getElement(); if (el) el.dataset.kind = "x"; }));
 
@@ -1026,6 +1082,57 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     return true;
   }
 
+  // ---------- Saved places: "הביתה" / "לעבודה" = a line, a direction and a stop, one tap away ----------
+  const PLACES = [["home", "🏠", "הביתה"], ["work", "💼", "לעבודה"]];
+  const placeNow = () => { const line = primaryLine(), code = state.mine[ctxKey(line)]; return code ? { line: line.id, dir: state.dir, stop: code } : null; };
+  const samePlace = (a, b) => !!(a && b && a.line === b.line && a.dir === b.dir && a.stop === b.stop);
+  function buildPlaces() {
+    const places = store.get("places", {}), cur = placeNow();
+    const box = document.createElement("div");
+    box.className = "places";
+    box.innerHTML = PLACES.map(([k, ic, name]) => {
+      const p = places[k], line = p && lineById(p.line);
+      return line
+        ? `<button data-place="${k}" class="${samePlace(p, cur) ? "is-on" : ""}" style="--c:${line.color}"><span class="pl-ic">${ic}</span><b>${name}</b><em>${line.id}</em></button>`
+        : `<button data-place="${k}" class="is-empty"><span class="pl-ic">${ic}</span><b>${name}</b><em>+ שמירה</em></button>`;
+    }).join("");
+    box.querySelectorAll("[data-place]").forEach(b => {
+      let timer = null, held = false;
+      b.addEventListener("pointerdown", () => { held = false; timer = setTimeout(() => { held = true; savePlace(b.dataset.place); }, 650); });
+      const cancel = () => clearTimeout(timer);
+      ["pointerup", "pointerleave", "pointercancel"].forEach(ev => b.addEventListener(ev, cancel));
+      b.addEventListener("contextmenu", e => e.preventDefault());
+      b.addEventListener("click", () => {
+        if (held) return;
+        if (store.get("places", {})[b.dataset.place]) goPlace(b.dataset.place); else savePlace(b.dataset.place);
+      });
+    });
+    return box;
+  }
+  function savePlace(k) {
+    const cur = placeNow(), name = PLACES.find(p => p[0] === k)[2];
+    if (!cur) { toast("קודם בוחרים תחנה, ואז שומרים"); return; }
+    const places = store.get("places", {});
+    places[k] = cur;
+    store.set("places", places);
+    try { navigator.vibrate && navigator.vibrate(30); } catch (e) {}
+    toast(`נשמר: "${name}" = קו ${cur.line} מ${dirOf(primaryLine()).stops[mineIdx(primaryLine())][1]} · לשינוי: לחיצה ארוכה`);
+    buildSheet(); renderSlow();
+  }
+  function goPlace(k) {
+    const p = store.get("places", {})[k], line = p && lineById(p.line);
+    if (!line || !line.dirs[p.dir]) return;
+    if (!state.lines.includes(p.line)) {
+      state.lines = DATA.lines.map(l => l.id).filter(x => x === p.line || state.lines.includes(x));
+      store.set("lines", state.lines);
+    }
+    state.primary = p.line; store.set("primary", p.line);
+    if (state.dir !== p.dir) learnDir(p.dir);
+    state.dir = p.dir; store.set("dir", p.dir);
+    state.mine[`${p.line}|${p.dir}`] = p.stop; store.set("mine", state.mine);
+    switchContext();
+  }
+
   // ---------- Rendering ----------
   const srcText = (trip, t) => {
     if (DEMO) return { live: false, txt: "מצב הדגמה · לפי לוח הזמנים" };
@@ -1178,50 +1285,176 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     }
   }
 
+  function setBig(card, big, unit) {
+    const b = card.querySelector(".hero-big b"), u = card.querySelector(".hero-big span"), txt = String(big);
+    if (b.textContent !== txt) { b.textContent = txt; b.classList.remove("tick"); void b.offsetWidth; b.classList.add("tick"); }
+    if (u.textContent !== unit) u.textContent = unit;
+    b.parentElement.dataset.len = Math.min(5, txt.length);
+  }
+  function setRing(card, frac) {
+    const fg = card.querySelector(".ring-fg"), v = (100 - Math.max(0, Math.min(1, frac || 0)) * 100).toFixed(1);
+    if (fg.dataset.v !== v) { fg.dataset.v = v; fg.style.strokeDashoffset = v; }
+  }
+  // A row of the last stops before mine, with the bus moving along it: "3 stops away" at a glance.
+  function renderDots(card, dir, trip, mi) {
+    const box = card.querySelector(".hero-dots");
+    const a = Math.max(0, mi - 8), n = mi - a;
+    if (!trip || n < 1) { box.hidden = true; return; }
+    box.hidden = false;
+    const stopsEl = box.querySelector(".hd-stops"), key = `${a}|${mi}`;
+    if (stopsEl.dataset.k !== key) {
+      stopsEl.dataset.k = key;
+      stopsEl.innerHTML = Array.from({ length: n + 1 }, (_, k) => `<i class="${k === n ? "is-mine" : ""}" title="${dir.stops[a + k][1]}"></i>`).join("");
+    }
+    let pos;
+    if (trip.phase === "waiting") pos = 0;
+    else if (trip.atIdx != null) pos = trip.atIdx;
+    else {
+      const i0 = Math.max(0, trip.lastIdx), i1 = Math.min(trip.nextIdx, dir.stops.length - 1);
+      pos = i0 + Math.max(0, Math.min(1, (trip.e - dir.off[i0]) / ((dir.off[i1] - dir.off[i0]) || 1)));
+    }
+    const f = Math.max(0, Math.min(1, (pos - a) / n));
+    box.classList.toggle("far", pos < a);
+    box.classList.toggle("est", !trip.fresh);
+    box.style.setProperty("--p", f.toFixed(3));
+    stopsEl.querySelectorAll("i").forEach((el, k) => el.classList.toggle("done", a + k < pos - 0.01 && a + k !== mi));
+  }
+
+  // ---------- "I'm on my way": follow my walk to the stop and say whether I'll make it ----------
+  let onWayLevel = null;
+  function setOnWay(on) {
+    if (on) {
+      if (!navigator.geolocation) { toast("הדפדפן לא תומך במיקום"); return; }
+      state.onWay = { since: Date.now() }; onWayLevel = null;
+      toast("עוקבים אחרי ההליכה שלך לתחנה. בהצלחה!");
+    } else state.onWay = null;
+    syncGeoWatch();
+    renderSlow();
+    requestAnimationFrame(() => fitVisible(true));
+  }
+  function onWayView(line, dir, d, t, mi) {
+    const s = dir.stops[mi], me = state.gpsPos;
+    if (Date.now() - state.onWay.since > 45 * 60000) { setTimeout(() => setOnWay(false)); return null; }
+    if (!me) return { tone: "prep", chip: "בדרך לתחנה", kicker: "מאתרים את המיקום שלך…", big: "…", unit: "", sub: "אם הדפדפן שואל — אשרו מיקום", ring: 0, level: "wait" };
+    const future = d.trips.filter(x => etaAt(dir, x, mi, t) > -20), t1 = future[0], t2 = future[1];
+    if (!t1) return null;
+    const eta = etaAt(dir, t1, mi, t), m = dist(me, stopLL(s)), walk = m < 40 ? 0 : walkSec(me, s), margin = eta - walk;
+    const far = m < 1000 ? `${Math.round(m / 10) * 10} מ׳` : `${(m / 1000).toFixed(1)} ק״מ`;
+    const at = `תגיע לתחנה ב-${fmtClock(t + walk)} · האוטובוס ב-${fmtClock(t + Math.max(0, eta))} · ${far} ממך`;
+    if (m < 40) {
+      if (eta <= 20) return { tone: "go", chip: "האוטובוס כאן", kicker: "עלו לאוטובוס", big: "כאן", unit: "", sub: "נסיעה טובה! 🚌", ring: 1, level: "board" };
+      return { tone: "ok", chip: "הגעת לתחנה", kicker: "האוטובוס מגיע בעוד", big: mins(eta), unit: "דק׳", sub: `אתה ב<b>${s[1]}</b>. נשאר רק לחכות 🙂`, ring: Math.min(1, eta / 600), level: "there" };
+    }
+    if (margin >= 90) return { tone: "ok", chip: "תספיק", kicker: "תגיע לפני האוטובוס, ברזרבה של", big: mins(margin), unit: "דק׳", sub: at, ring: Math.min(1, margin / 600), level: "ok" };
+    if (margin >= 0) return { tone: "prep", chip: "תזרז קצת", kicker: "זה צמוד! רזרבה של", big: margin < 60 ? Math.round(margin) : mins(margin), unit: margin < 60 ? "שנ׳" : "דק׳", sub: at, ring: margin / 600, level: "hurry" };
+    const nxt = t2 ? `האוטובוס הבא מגיע בעוד ${mins(etaAt(dir, t2, mi, t))} דק׳` : "אין עוד אוטובוס היום";
+    return { tone: "go", chip: "לא תספיק ברגל", kicker: "האוטובוס יגיע לפניך ב-", big: mins(-margin), unit: "דק׳", sub: `${nxt} · ${at}`, ring: 0, level: "late" };
+  }
+
+  // ---------- "Usually late": how this line ran over the last 10 days at this hour (Open Bus archive) ----------
+  const hist = new Map(); // line_ref -> { day, byHour: { hour: [extra seconds per ride] } } or "loading"
+  function loadHistory(dir) {
+    const ref = dir.line_ref, key = "hist." + ref, today = new Date().toISOString().slice(0, 10);
+    if (DEMO || hist.has(ref)) return;
+    const saved = store.get(key, null);
+    if (saved && saved.day === today) { hist.set(ref, saved); return; }
+    hist.set(ref, "loading");
+    const from = new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10) + "T00:00:00Z";
+    fetch(`${STRIDE}/siri_rides/list?siri_route__line_refs=${ref}&scheduled_start_time_from=${from}&scheduled_start_time_to=${today}T00:00:00Z&limit=1000`)
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(rows => {
+        const byHour = {};
+        for (const r of rows) {
+          if (!r.duration_minutes || !r.gtfs_ride__start_time || !r.gtfs_ride__end_time) continue;
+          const plan = (Date.parse(r.gtfs_ride__end_time) - Date.parse(r.gtfs_ride__start_time)) / 1000;
+          const extra = r.duration_minutes * 60 - plan;
+          if (!(plan > 120) || extra < -600 || extra > 1800) continue;
+          const h = Math.floor(ilSeconds(new Date(r.gtfs_ride__start_time)) / 3600);
+          (byHour[h] = byHour[h] || []).push(Math.round(extra));
+        }
+        const v = { day: today, byHour };
+        hist.set(ref, v); store.set(key, v);
+      })
+      .catch(() => setTimeout(() => hist.delete(ref), 10 * 60000));
+  }
+  function usualLate(line, dir, trip, mi) {
+    const v = hist.get(dir.line_ref);
+    if (!v || v === "loading") return null;
+    const h = Math.floor(trip.dep / 3600);
+    const xs = [].concat(v.byHour[h] || [], v.byHour[h - 1] || [], v.byHour[h + 1] || []).sort((a, b) => a - b);
+    if (xs.length < 4) return null;
+    const med = xs[xs.length >> 1] * (dir.off[mi] / (dir.dur || 1));
+    return med >= 120 ? `📊 בדרך כלל בשעה הזו קו ${line.id} מאחר כ-${mins(med)} דק׳ עד התחנה שלך` : `📊 בדרך כלל בשעה הזו קו ${line.id} מגיע בזמן`;
+  }
+
   function renderHero(line, dir, d, t) {
     const card = heroBox.querySelector(".hero");
     if (!card) return;
     const mi = mineIdx(line), s = dir.stops[mi], trip = d.trip;
     const q = sel => card.querySelector(sel);
-    card.className = "hero tone-" + d.tone;
-    q(".chip-text").textContent = d.missedPrev ? "פספסתם — הבא בתור" : d.chip;
-    let kicker, big, unit, sub, target = s;
-    const away = trip ? mi - trip.lastIdx : 0;
-    const awayTxt = trip && trip.phase !== "waiting" ? (away === 1 ? "תחנה אחת לפניך" : `${away} תחנות לפניך`) : `יוצא ב-${fmtClock(trip.dep + trip.delay)}`;
-    if (d.tone === "ok" || d.tone === "prep") {
+    loadHistory(dir);
+    const ow = state.onWay && d.tone !== "gone" && d.tone !== "shabbat" ? onWayView(line, dir, d, t, mi) : null;
+    if (ow) {
+      if (ow.level !== onWayLevel) {
+        if (onWayLevel && (ow.level === "hurry" || ow.level === "late")) try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+        if (onWayLevel === "board" && ow.level !== "board") { onWayLevel = null; setTimeout(() => { setOnWay(false); toast("נסיעה טובה! 🚌"); }); }
+        else onWayLevel = ow.level;
+      }
+    }
+    let tone = d.tone, chip = d.missedPrev ? "פספסתם — הבא בתור" : d.chip;
+    let kicker, big, unit, sub, target = s, ring = 0;
+    const stopsAway = trip && trip.phase !== "waiting" && trip.phase !== "done" && trip.atIdx !== mi ? mi - trip.lastIdx : null;
+    const away = stopsAway > 0 ? (stopsAway === 1 ? "עוד תחנה אחת" : `עוד ${stopsAway} תחנות`) : "";
+    if (ow) ({ tone, chip, kicker, big, unit, sub, ring } = ow);
+    else if (d.tone === "ok" || d.tone === "prep") {
       kicker = "צאו מהבית בעוד";
       big = mins(d.leave); unit = "דק׳";
-      sub = `קו ${line.id} יגיע ל<b>${s[1]}</b> ב-${fmtClock(t + d.eta)} · ${awayTxt}`;
+      sub = `קו ${line.id} יגיע ל<b>${s[1]}</b> ב-${fmtClock(t + d.eta)}${trip.phase === "waiting" ? ` · יוצא מתחנת המוצא ב-${fmtClock(trip.dep + trip.delay)}` : ""}`;
+      ring = Math.min(1, d.leave / 900);
     } else if (d.tone === "go") {
-      kicker = d.eta > 0 ? "האוטובוס מגיע בעוד" : "עלו לאוטובוס";
+      kicker = d.eta > 0 ? "צאו עכשיו! האוטובוס בעוד" : "עלו לאוטובוס";
       big = d.eta > 0 ? mins(d.eta) : "כאן"; unit = d.eta > 0 ? "דק׳" : "";
       sub = d.eta > 0 ? `צאו עכשיו כדי להספיק ל<b>${s[1]}</b>` : `האוטובוס עומד ב<b>${s[1]}</b>`;
+      ring = d.eta > 0 ? Math.min(1, d.eta / Math.max(60, (d.access || 0) + BUFFER)) : 1;
     } else if (d.tone === "catch") {
       target = dir.stops[d.catchIdx];
       kicker = "סעו ברכב לתחנה";
       big = target[1]; unit = "";
       sub = `תגיעו <b>${mins(d.margin)} דק׳ לפני</b> האוטובוס · נסיעה של כ-${mins(d.drive)} דק׳`;
+    } else if (d.tone === "shabbat") {
+      kicker = "בשבת האוטובוסים לא נוסעים";
+      big = "שבת שלום"; unit = "";
+      sub = `קו ${line.id} חוזר לנסוע במוצאי שבת. נתראה אז 🙂`;
     } else {
-      kicker = "הנסיעה הבאה";
-      big = d.next != null ? fmtClock(d.next) : "—"; unit = d.next != null ? "מחר" : "";
+      const night = t > 20 * 3600 || t < 4 * 3600;
+      kicker = night ? "לילה טוב 🌙 הנסיעה הראשונה" : "הנסיעה הבאה";
+      big = d.next != null ? fmtClock(d.next) : "—"; unit = d.next != null ? tomorrowWord() : "";
       sub = `לקו ${line.id} אין עוד נסיעות היום בכיוון הזה`;
     }
+    const isText = typeof big === "string" && big.length > 5 && !/^\d\d:\d\d$/.test(big);
+    card.className = "hero tone-" + tone + (isText ? " no-ring" : "") + (ow ? " is-onway" : "");
+    q(".chip-text").textContent = chip;
     q(".hero-kicker").textContent = kicker;
-    q(".hero-big b").textContent = big;
-    q(".hero-big span").textContent = unit;
-    q(".hero-big").classList.toggle("is-text", typeof big === "string" && !/^\d/.test(big));
+    setBig(card, big, unit);
+    setRing(card, ring);
     q(".hero-sub").innerHTML = sub;
+    const aw = q(".hero-away");
+    aw.hidden = !away || !!ow;
+    if (aw.textContent !== away) aw.textContent = away;
+    renderDots(card, dir, ["catch", "gone", "shabbat"].includes(d.tone) ? null : trip, mi);
 
-    const showTrack = d.tone !== "catch" && d.tone !== "gone" && trip;
-    q(".hero-track").hidden = !showTrack;
-    if (showTrack) {
-      const p = trip.phase === "waiting" ? 0 : Math.max(0, Math.min(1, trip.d / (dir.stopD[mi] || 1)));
-      q(".hero-track i").style.width = p * 100 + "%";
-      q(".hero-track-bus").style.insetInlineStart = `calc(${p * 100}% - 12px)`;
-    }
+    const hint = q(".hero-hint"), h = !ow && trip && !trip.fresh && (tone === "ok" || tone === "prep") ? usualLate(line, dir, trip, mi) : null;
+    hint.hidden = !h;
+    if (h && hint.textContent !== h) hint.textContent = h;
+
+    const owBtn = q("[data-onway]");
+    owBtn.hidden = !state.onWay && !["ok", "prep", "go"].includes(d.tone);
+    owBtn.classList.toggle("is-on", !!state.onWay);
+    const owTxt = state.onWay ? "✓ סיום מעקב הליכה" : "🚶 יצאתי מהבית — תגיד לי אם אספיק";
+    if (owBtn.textContent !== owTxt) owBtn.textContent = owTxt;
 
     const src = srcText(trip, t), note = q(".live-note");
-    note.hidden = d.tone === "gone" || d.tone === "pick";
+    note.hidden = !trip || d.tone === "gone" || d.tone === "pick" || d.tone === "shabbat";
     note.classList.toggle("is-live", src.cls === "live");
     note.classList.toggle("is-stale", src.cls === "stale");
     note.classList.toggle("is-none", src.cls === "none");
@@ -1229,6 +1462,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     q(".live-text").textContent = src.txt;
 
     const loc = q(".loc-row"), p = myPoint();
+    loc.hidden = !!state.onWay;
     const html = state.loc.how === "minutes" || !p
       ? `<span>${state.loc.how !== "minutes" && !p ? "מאתר מיקום… בינתיים: " : ""}הזמן שלי עד התחנה</span>
          <span class="stepper"><button data-acc="1" aria-label="עוד דקה">+</button><b>${state.loc.minutes} דק׳</b><button data-acc="-1" aria-label="פחות דקה">−</button></span>`
@@ -1310,6 +1544,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
           veh.classList.toggle("minor", !isFocus);
           veh.classList.toggle("is-live", trip.fresh && !DEMO);
           veh.classList.toggle("is-stale", !!trip.gps && !trip.fresh && !DEMO);
+          veh.classList.toggle("is-est", !trip.gps && !DEMO); // timetable only: drawn see-through and dashed
           v.marker.setZIndexOffset(isFocus ? 1000 : primary ? 500 : 0);
           if (isFocus) {
             const txt = (trip.gps ? `נקלט כאן לפני ${ago(trip.age)} · ` : "") + vehCallout(line, dir, trip, t), el2 = veh.querySelector(".veh-text");
@@ -1381,7 +1616,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       if (moving) return { txt: moving === 1 ? "אוטובוס אחד בדרך" : `${moving} אוטובוסים בדרך`, idle: false };
       if (w) { const sec = w.dep + w.delay - t; return { txt: `יוצא ${when(sec)}`, idle: sec > 3600 }; }
     }
-    return { txt: "אין עוד נסיעות היום", idle: true };
+    return { txt: shabbatNow(t) ? "שבת — אין נסיעות" : "אין עוד נסיעות היום", idle: true };
   }
   let linesNextAt = 0;
   function renderLinesNext(force) {
@@ -1480,6 +1715,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       return;
     }
     if (key === "rotate") { setRotation(val); syncViewPop(); return; }
+    if (key === "theme") { store.set("pref.theme", val); syncViewPop(); applyTheme(); return; }
     store.set("pref." + key, val);
     syncViewPop();
     if (key === "layout") relayout();
@@ -1589,6 +1825,80 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   addEventListener("pageshow", e => { if (e.persisted) checkUpdate(); });
   setInterval(checkUpdate, 15 * 60000);
 
+  // ---------- First time: 3 short steps (line → stop → how far I walk) ----------
+  let obEl = null;
+  function finishOnboard(msg) {
+    obStep = 0;
+    store.set("onboarded", true);
+    if (obEl) obEl.hidden = true;
+    if (msg) toast(msg);
+  }
+  function showOnboard(step) {
+    obStep = step;
+    if (!obEl) { obEl = document.createElement("div"); obEl.className = "onboard"; document.body.appendChild(obEl); }
+    if (step === 2) {
+      obEl.hidden = true;
+      state.mode = "plan"; store.set("mode", "plan");
+      switchContext();
+      state.picking = true;
+      buildSheet();
+      if (!isSide()) { snap = 2; applySheet(); }
+      return;
+    }
+    obEl.hidden = false;
+    if (step === 1) {
+      const chosen = new Set();
+      let dir = state.dir;
+      obEl.innerHTML = `<div class="ob-card">
+        <div class="ob-step">שלב 1 מתוך 3</div>
+        <h2>שלום! 👋 איזה קו אתם לוקחים?</h2>
+        <p class="ob-p">אפשר לבחור יותר מאחד</p>
+        <div class="ob-lines">${DATA.lines.map(l => `<button data-line="${l.id}" style="--c:${l.color}"><b>${l.id}</b><span>${ends(l)}</span></button>`).join("")}</div>
+        <h3>ולאן בדרך כלל?</h3>
+        <div class="ob-dir">${["to", "back"].map(k => `<button data-dir="${k}" class="${k === dir ? "is-on" : ""}">${k === "to" ? "יציאה מהקריה" : "חזרה לקריה"}</button>`).join("")}</div>
+        <button class="ob-next" disabled>המשך</button>
+        <button class="link-btn ob-skip">רק להסתכל על המפה</button>
+      </div>`;
+      const next = obEl.querySelector(".ob-next");
+      obEl.querySelectorAll("[data-line]").forEach(b => b.addEventListener("click", () => {
+        const id = b.dataset.line;
+        if (chosen.has(id)) chosen.delete(id); else chosen.add(id);
+        b.classList.toggle("is-on", chosen.has(id));
+        next.disabled = !chosen.size;
+      }));
+      obEl.querySelectorAll("[data-dir]").forEach(b => b.addEventListener("click", () => {
+        dir = b.dataset.dir;
+        obEl.querySelectorAll("[data-dir]").forEach(x => x.classList.toggle("is-on", x === b));
+      }));
+      next.addEventListener("click", () => {
+        state.lines = DATA.lines.map(l => l.id).filter(x => chosen.has(x));
+        state.primary = state.lines[0];
+        state.dir = dir;
+        store.set("lines", state.lines); store.set("primary", state.primary); store.set("dir", dir);
+        showOnboard(2);
+      });
+      obEl.querySelector(".ob-skip").addEventListener("click", () => { finishOnboard(); setMode("map"); });
+    } else if (step === 3) {
+      obEl.innerHTML = `<div class="ob-card">
+        <div class="ob-step">שלב 3 מתוך 3</div>
+        <h2>כמה זמן לוקח לכם להגיע לתחנה?</h2>
+        <div class="ob-min"><button data-m="1" aria-label="עוד דקה">+</button><b></b><button data-m="-1" aria-label="פחות דקה">−</button></div>
+        <button class="ob-next">סיום — בואו נתחיל</button>
+        <button class="ob-gps">📍 עדיף לחשב לפי המיקום שלי</button>
+      </div>`;
+      const paint = () => { obEl.querySelector(".ob-min b").textContent = `${state.loc.minutes} דק׳ הליכה`; };
+      paint();
+      obEl.querySelectorAll("[data-m]").forEach(b => b.addEventListener("click", () => {
+        state.loc.minutes = Math.max(1, Math.min(20, state.loc.minutes + +b.dataset.m));
+        state.loc.how = "minutes"; saveLoc(); paint(); renderSlow();
+      }));
+      const done = "מוכן! 🎉 המספר הגדול אומר לכם בעוד כמה דקות לצאת מהבית";
+      obEl.querySelector(".ob-next").addEventListener("click", () => { state.loc.how = "minutes"; saveLoc(); syncGeoWatch(); renderSlow(); finishOnboard(done); });
+      obEl.querySelector(".ob-gps").addEventListener("click", () => { state.loc.how = "gps"; saveLoc(); syncGeoWatch(); renderSlow(); finishOnboard(done); });
+    }
+  }
+  document.getElementById("obRestart").addEventListener("click", () => { closeSettings(); showOnboard(1); });
+
   // ---------- Loop ----------
   let last = performance.now(), slowAcc = 0;
   function tick(now) {
@@ -1602,6 +1912,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }
 
   updateZoomClasses();
+  applyTheme();
+  setInterval(applyTheme, 60000);
   syncGeoWatch();
   if (!DEMO) applyUsualDir();
   switchContext();
@@ -1617,5 +1929,11 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   });
   // Count the direction actually used (after a minute), so the app learns your routine.
   setTimeout(() => learnDir(state.dir), 60000);
+  if (!store.get("onboarded", false)) {
+    if (store.get("lines", null) == null && !DEMO) showOnboard(1);
+    else store.set("onboarded", true);
+  }
+  // A tiny tap feel on buttons (phones that support vibration).
+  document.addEventListener("click", e => { if (e.target.closest("button") && navigator.vibrate) try { navigator.vibrate(8); } catch (x) {} }, true);
   requestAnimationFrame(tick);
 })();

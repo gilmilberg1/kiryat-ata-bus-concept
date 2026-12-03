@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=15">
 </head>
 <body>
   <div id="splash" class="splash">
@@ -65,9 +65,16 @@
     <div class="vp-title">גודל תצוגה</div>
     <div class="vp-opts" data-pref="density">
       <button data-val="auto"><b class="dz dz-a">א</b>אוטומטי</button>
+      <button data-val="big"><b class="dz dz-0">א</b>גדול</button>
       <button data-val="normal"><b class="dz dz-1">א</b>רגיל</button>
       <button data-val="compact"><b class="dz dz-2">א</b>קומפקטי</button>
       <button data-val="mini"><b class="dz dz-3">א</b>מיני</button>
+    </div>
+    <div class="vp-title">מראה</div>
+    <div class="vp-opts" data-pref="theme">
+      <button data-val="auto"><b class="mi">🌗</b>לפי השעה</button>
+      <button data-val="light"><b class="mi">☀️</b>בהיר</button>
+      <button data-val="dark"><b class="mi">🌙</b>כהה</button>
     </div>
     <div class="vp-title">רשימת התחנות</div>
     <div class="vp-opts" data-pref="layout">
@@ -82,6 +89,7 @@
       <button data-val="portrait"><b class="mi">📱</b>לאורך</button>
       <button data-val="landscape"><b class="mi rot">📱</b>לרוחב</button>
     </div>
+    <button id="obRestart" class="ob-restart">הדרכה קצרה מההתחלה</button>
     <button id="fsExit" class="hold-btn"><span>יציאה ממסך מלא</span><small>לחיצה ארוכה</small></button>
   </div>
 
@@ -114,6 +122,6 @@
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
   <script src="data.js?v=11"></script>
-  <script src="main.js?v=21"></script>
+  <script src="main.js?v=22"></script>
 </body>
 </html>

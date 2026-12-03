@@ -55,6 +55,7 @@ So "נקלט לפני ~20 שנ׳" ("captured ~20 s ago") right after an update i
 ```bash
 python3 -m http.server 8765        # in the repo root, then open http://localhost:8765/
 # demo clock (no live data, fast time): http://localhost:8765/?t=07:30   (add &alerts to test leave alerts)
+# test Shabbat screens: ?shabbat      night look: ?t=21:30 (or settings → מראה → כהה)
 # force a relay URL (or disable it with an empty value): ?relay=https://…/   or   ?relay=
 ```
 
@@ -96,3 +97,7 @@ The console error `RTL Text Plugin failed to import…` from unpkg is harmless.
 | `panel.hidden`, `panel.w.wide`, `panel.w.small` | Side panel hidden or not, and its width. |
 | `alerts` | Leave-now alerts on or off. |
 | `dirUse` | Direction usage per hour, used for smart direction. |
+| `places` | Saved "home" / "work": `{ line, dir, stop }` each. |
+| `onboarded` | The first-time guide was done (or skipped). |
+| `pref.theme` | `auto` (dark after sunset) / `light` / `dark`. `pref.density` can also be `big`. |
+| `hist.<line_ref>` | "Usually late" data from Open Bus, refreshed once a day. |
