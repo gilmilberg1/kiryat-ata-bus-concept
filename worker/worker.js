@@ -4,11 +4,11 @@
 //   GET https://<your-worker>.workers.dev/?stops=41650,47329
 //   -> { "at": "...", "visits": [ { stop, line, line_name, trip, vehicle, departed, eta, fix, lat, lon }, ... ], "errors": [...] }
 //
-// Each stop's answer is cached for 15 seconds at Cloudflare, so many phones share one upstream request.
+// Each stop's answer is cached for 5 seconds at Cloudflare, so many phones share one upstream request.
 
 const UPSTREAM = "https://curlbus.app/";
 const MAX_STOPS = 8;
-const CACHE_S = 15;
+const CACHE_S = 5;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",

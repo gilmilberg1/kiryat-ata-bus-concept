@@ -13,7 +13,7 @@
   // Live positions in real time: our Cloudflare Worker relays curlbus.app (Ministry of Transport SIRI). See worker/.
   // Stride (above) is only a fallback: it is an archive and runs ~15 minutes behind.
   const RELAY = params.has("relay") ? params.get("relay") : "https://bus-relay.gilmilberg1.workers.dev/";
-  const POLL_MS = 15000;  // the live feed refreshes about every 30 s
+  const POLL_MS = 5000;   // the live feed refreshes about every 30 s; ask often so a new fix shows within seconds
 const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this recent; older fixes are ignored
 
   const BUS_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M7 2h10a3 3 0 0 1 3 3v11.5a1.5 1.5 0 0 1-1 1.41V20a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1.5H8V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-2.09a1.5 1.5 0 0 1-1-1.41V5a3 3 0 0 1 3-3zM6.5 5.5v5.5h11V5.5zM8 13.5a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm8 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5z"/></svg>`;
