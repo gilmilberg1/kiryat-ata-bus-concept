@@ -1523,7 +1523,6 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
 
   // ---------- Full screen: tap to start, deliberate long-press to leave ----------
   const splash = document.getElementById("splash");
-  splash.querySelector(".sp-bus").innerHTML = vehSvg("#23bda6");
   const fsPill = document.getElementById("fsPill");
   const fsSupported = !!(root.requestFullscreen || root.webkitRequestFullscreen);
   const isInstalled = matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches || navigator.standalone;
@@ -1544,7 +1543,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }
   if (isInstalled) {
     splash.querySelector(".sp-go").hidden = true;
-    setTimeout(finishSplash, 3000);
+    setTimeout(finishSplash, Math.max(0, 3000 - performance.now()));
   } else {
     splash.querySelector(".sp-go").addEventListener("click", () => {
       enterFs();
