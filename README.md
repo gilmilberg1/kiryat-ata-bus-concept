@@ -1,7 +1,8 @@
-# מתי לצאת לאוטובוס · קרית אתא
+# אוטובוסים בקרית אתא · מה מגיע לתחנה
 
-A Hebrew (RTL) web app for Egged buses in Kiryat Ata: it shows **when to leave home** for your stop, where every bus is
-**right now** (Ministry of Transport real-time data), and a live board for your stop. It's a static site with no build step
+A Hebrew (RTL) web app for buses in Kiryat Ata: **what arrives at my stop and when** (live board, all lines), and
+**where a line's buses are right now** and when the next one reaches my stop (Ministry of Transport real-time data).
+"When should I leave?" is a tool inside a trip. It's a static site with no build step
 and no backend apart from one small Cloudflare Worker.
 
 - **Live site:** https://gilmilberg1.github.io/kiryat-ata-bus-concept/ (GitHub Pages, served from `main`)
@@ -89,7 +90,8 @@ The console error `RTL Text Plugin failed to import…` from unpkg is harmless.
 |---|---|
 | `lines`, `primary` | Shown lines and the line in focus. |
 | `dir` | `to` = leaving Kiryat Ata, `back` = returning. |
-| `mode` | `plan` = when to leave, `map` = map only. |
+| `stop`, `recentStops` | The stop whose board opens first, and recent stops. |
+| `alertFor` | Line + stop the leave alert follows. |
 | `mine` | Chosen stop per `line\|dir`. |
 | `loc`, `access` | How the walk to the stop is measured. |
 | `pref.*` | Layout, density and rotation. |
