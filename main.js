@@ -70,6 +70,24 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   };
   if (!state.lines.includes(state.primary)) state.primary = state.lines[0];
   const T = () => DEMO ? state.simT : nowIL();
+  // Timetable of today's weekday (data.js "days": Sun..Sat). Old data.js without "days" keeps "departures".
+  const ilDow = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", weekday: "short" });
+  let dayShown = -1;
+  const applyDay = () => {
+    const d = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(ilDow.format(new Date()));
+    if (d === dayShown) return false;
+    dayShown = d;
+    for (const l of DATA.lines) for (const dir of Object.values(l.dirs)) {
+      if (!dir.weekday) dir.weekday = dir.departures;
+      dir.departures = dir.days && dir.days[d] ? dir.days[d] : dir.weekday;
+    }
+    return true;
+  };
+  applyDay();
+  const tomorrowFirst = dir => {
+    const list = dir.days ? dir.days[(dayShown + 1) % 7] : dir.weekday;
+    return list && list.length ? list[0] : null;
+  };
   const primaryLine = () => lineById(state.primary);
   const dirOf = line => line.dirs[state.dir] || line.dirs.to || Object.values(line.dirs)[0];
   const ctxKey = line => `${line.id}|${state.dir}`;
@@ -240,7 +258,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const passed = [...trips].reverse().find(x => isActive(x) && etaAt(dir, x, mi, t) <= -20);
     const c = passed && findCatch(dir, passed, mi, t);
     if (c) return Object.assign({ tone: "catch", chip: "פספסתם — יש פתרון", trip: passed, trips, access }, c);
-    return { tone: "gone", chip: "אין עוד נסיעות היום", trips, trip: trips[trips.length - 1], next: dir.departures[0], access };
+    return { tone: "gone", chip: "אין עוד נסיעות היום", trips, trip: trips[trips.length - 1], next: tomorrowFirst(dir), access };
   }
 
   // ---------- Live GPS ----------
@@ -1603,6 +1621,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
   addEventListener("pageshow", e => { if (e.persisted) checkUpdate(); });
   setInterval(checkUpdate, 15 * 60000);
+  setInterval(() => { if (applyDay()) renderSlow(); }, 60000);
 
   // ---------- Loop ----------
   let last = performance.now(), slowAcc = 0;

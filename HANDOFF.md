@@ -2,6 +2,12 @@
 
 Read [`README.md`](README.md) first for the architecture. This file covers status, open decisions and how to work with the owner.
 
+## Two agents push to `main`
+
+Always `git fetch origin main` and merge before pushing, and pick a `?v=N` higher than any used before (on `main` and on
+`backup-before-reset-2026-12-04`, which holds the v22–v28 work the owner asked to roll back). Phones reload when the
+main.js number *differs*, so a reused number can leave phones on a mix.
+
 ## Working with the owner
 
 - **Language:** speak to the owner in **simple, plain Hebrew**. Use short answers with no jargon. They said explicitly
@@ -50,6 +56,9 @@ to match the chosen direction.
 
 | Area | What's there |
 |---|---|
+| Timetable per weekday (v30, data v12) | `tools/update-timetable.js` refreshes `departures` in `data.js` from Stride `gtfs_rides` (last 14 days, per Israel weekday, the date with the most rides). It writes `days: [sun..sat]` per direction; the app picks today's list (`applyDay`, checked every minute). A GitHub Action (`.github/workflows/timetable.yml`) runs it every Saturday night and publishes if the times changed. Stops/shapes/offsets are still not regenerated. |
+| Bus labels (v29) | Every bus gets a small label (LIVE + age) in map-only mode or when no stop is chosen. Buses waiting at the first stop say "עוד לא יצא". |
+| Relay batching (worker, 2026-12-04) | curlbus answered HTTP 429 to Cloudflare when each stop was a separate request. The worker now asks for all stops in one request (`47329+42513`), caches each stop for 5 s, serves the last good answer (≤180 s, listed in `stale`) while refused, and backs off 20 s after a 429. |
 | Start screen + icon (v21) | Live map blurred behind a white card with live rows per line, plus a green icon with a maskable version. **Rejected by the owner, see above.** |
 | Estimated position (v20) | Between fixes, buses move along the route at the timetable's pace (capped), and markers glide instead of jumping. |
 | Standing detection (v20) | Two fixes at the same spot mean the bus is standing. It holds position, and the labels say "עומד בתחנה X כבר 0:35" (standing at stop X for 0:35) or "עומד בדרך (רמזור/פקק)" (standing on the road, light/traffic). The stop row shows "כאן · עומד N", and the rail chip pulses. Detection needs about 30 s, so short stops aren't caught. Only checked with a mocked bus (`tools/mock-standing-bus.js`): no real bus was standing during testing. |
@@ -65,8 +74,8 @@ installed phones.
 
 ## Known gaps / ideas not done
 
-- **The `data.js` generator is missing from the repo.** The timetable is from 2026-11-29 and will go stale when MoT
-  changes schedules.
+- **Only departure times are regenerated** (weekly, see above). Stops, offsets, shapes and legs in `data.js` are from
+  2026-11-29 and will go stale if MoT changes a route.
   - Needed: a script that builds `KA_DATA` from the MoT GTFS for the chosen lines: departures per direction, stops with
     offsets, shape, and legs.
   - Stride's `gtfs_routes` / `gtfs_rides` endpoints can identify `line_ref`s. For example, line 80 has `line_ref` 3935/3932

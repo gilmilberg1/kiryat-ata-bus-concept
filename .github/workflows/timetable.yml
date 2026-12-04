@@ -1,0 +1,31 @@
+# Every Saturday night: refresh the per-weekday timetable in data.js from the Ministry of Transport GTFS
+# (via the Open Bus Stride API) and publish it if it changed.
+name: Update timetable
+on:
+  schedule:
+    - cron: "17 22 * * 6"   # Saturday 22:17 UTC = Sunday ~00:17–01:17 Israel time
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node tools/update-timetable.js
+      - name: Commit if the times changed
+        run: |
+          same=$(node -e '
+            const a=require("child_process").execSync("git show HEAD:data.js").toString(),b=require("fs").readFileSync("data.js","utf8");
+            const j=s=>{const o=JSON.parse(s.slice(s.indexOf("{"),s.lastIndexOf("}")+1));delete o.generated;delete o.date;return JSON.stringify(o)};
+            console.log(j(a)===j(b)?"yes":"no")')
+          if [ "$same" = yes ]; then echo "no change"; exit 0; fi
+          v=$(grep -o 'data.js?v=[0-9]*' index.html | grep -o '[0-9]*$')
+          sed -i "s/data.js?v=$v/data.js?v=$((v+1))/" index.html
+          git config user.name "timetable-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git commit -am "Weekly timetable update"
+          git push
