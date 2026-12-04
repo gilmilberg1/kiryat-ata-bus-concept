@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" id="ride" viewBox="0 0 512 512">
   <style>
-    .moving { display: none; }
+    .moving, #track:target ~ .parked { display: none; }
     @media (prefers-reduced-motion: no-preference) {
       #ride:target .moving { display: inline; }
       #ride:target .parked { display: none; }
@@ -21,6 +21,7 @@
     </linearGradient>
     <radialGradient id="light"><stop stop-color="#52ffe4" stop-opacity=".65"/><stop offset="1" stop-color="#1bd4cf" stop-opacity="0"/></radialGradient>
   </defs>
+  <g id="track"/>
   <rect width="512" height="512" fill="#03132d"/>
   <ellipse cx="261" cy="254" rx="71" ry="9" fill="url(#light)"/>
   <path id="route" d="M154 426 C308 399 94 366 163 313 S251 286 261 254" fill="none" stroke="#14e2dc" stroke-width="3" stroke-linecap="round"/>

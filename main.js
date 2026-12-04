@@ -1790,7 +1790,10 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }
   if (isInstalled) {
     splash.querySelector(".sp-go").hidden = true;
-    setTimeout(finishSplash, Math.max(0, 3000 - performance.now()));
+    requestAnimationFrame(() => {
+      const started = Number(splash.querySelector(".sp-art").dataset.started);
+      setTimeout(finishSplash, Math.max(0, 3000 - (performance.now() - started)));
+    });
   } else {
     splash.querySelector(".sp-go").addEventListener("click", () => {
       enterFs();
