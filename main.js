@@ -49,6 +49,49 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   const fmtDur = s => s < 60 ? `${Math.max(5, Math.round(s / 5) * 5)} שנ׳` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")} דק׳`;
   const fmtEta = s => s < 45 ? "מגיע" : mins(s) + " דק׳";
 
+  // ---------- Sun times in Kiryat Ata (for night mode and Shabbat) ----------
+  const ilDateFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" });
+  const ilToday = () => ilDateFmt.format(new Date()).split("-").map(Number); // [y, m, d]
+  const addDays = ([y, m, d], n) => { const x = new Date(Date.UTC(y, m - 1, d + n)); return [x.getUTCFullYear(), x.getUTCMonth() + 1, x.getUTCDate()]; };
+  const dayIndex = ([y, m, d]) => new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  // Standard sunrise equation; returns Israel local seconds since midnight.
+  function sunTimes([y, m, d]) {
+    const lat = 32.81 * rad, lon = 35.11, deg = Math.PI / 180;
+    const jd = Date.UTC(y, m - 1, d, 10) / 864e5 + 2440587.5;
+    const n = Math.ceil(jd - 2451545 + 0.0008), js = n - lon / 360;
+    const M = (357.5291 + 0.98560028 * js) % 360;
+    const C = 1.9148 * Math.sin(M * deg) + 0.02 * Math.sin(2 * M * deg) + 0.0003 * Math.sin(3 * M * deg);
+    const lam = (M + C + 180 + 102.9372) % 360;
+    const jt = 2451545 + js + 0.0053 * Math.sin(M * deg) - 0.0069 * Math.sin(2 * lam * deg);
+    const dec = Math.asin(Math.sin(lam * deg) * Math.sin(23.4397 * deg));
+    const w = Math.acos((Math.sin(-0.833 * deg) - Math.sin(lat) * Math.sin(dec)) / (Math.cos(lat) * Math.cos(dec))) / deg;
+    const toIL = j => ilSeconds(new Date((j - 2440587.5) * 864e5));
+    return { rise: toIL(jt - w / 360), set: toIL(jt + w / 360) };
+  }
+  // Shabbat and the Torah holidays (Israel: one day each).
+  const hebFmt = new Intl.DateTimeFormat("en-u-ca-hebrew", { month: "long", day: "numeric", timeZone: "UTC" });
+  const YOMTOV = ["1 Tishri", "2 Tishri", "10 Tishri", "15 Tishri", "22 Tishri", "15 Nisan", "21 Nisan", "6 Sivan"];
+  function holyDay(date) {
+    if (dayIndex(date) === 6) return "shabbat";
+    const p = Object.fromEntries(hebFmt.formatToParts(new Date(Date.UTC(date[0], date[1] - 1, date[2], 12))).map(x => [x.type, x.value]));
+    return YOMTOV.includes(`${p.day} ${p.month}`) ? "chag" : null;
+  }
+  const CANDLES = 30 * 60, HAVDALA = 40 * 60; // Haifa custom: candles 30 min before sunset; ends ~40 min after
+  // While Shabbat or a holiday is in: { until (local seconds on the last day), days (until then), chag }.
+  function shabbatInfo() {
+    if (params.has("shabbat")) return { until: 18 * 3600 + 23 * 60, days: 1, chag: false };
+    if (DEMO) return null;
+    const today = ilToday(), t = ilSeconds(new Date()), set = sunTimes(today).set;
+    let start = null;
+    if (holyDay(today) && t < set + HAVDALA) start = 0;
+    else if (holyDay(addDays(today, 1)) && t > set - CANDLES) start = 1;
+    if (start == null) return null;
+    let k = start, chag = false;
+    while (holyDay(addDays(today, k + 1))) k++;
+    for (let i = start; i <= k; i++) if (holyDay(addDays(today, i)) === "chag") chag = true;
+    return { until: sunTimes(addDays(today, k)).set + HAVDALA, days: k, chag };
+  }
+
   const lineById = id => DATA.lines.find(l => l.id === id);
   const validIds = ids => (Array.isArray(ids) ? ids : []).filter(lineById);
   const state = {
@@ -97,6 +140,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     return i < 0 ? null : i;
   };
   const saveLoc = () => store.set("loc", state.loc);
+  let obStep = 0; // first-time guide step (0 = not running)
+  let shabbatOn = false; // the app rests on Shabbat / holidays (see checkShabbat)
 
   // ---------- Geometry ----------
   const R = 6371000, rad = Math.PI / 180;
@@ -372,7 +417,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     }
     await Promise.all(dirs.map(pollOne));
   }
-  const pollGps = () => DEMO ? Promise.resolve() : polling || (polling = pollAll().finally(() => { polling = null; }));
+  const pollGps = () => DEMO || shabbatOn ? Promise.resolve() : polling || (polling = pollAll().finally(() => { polling = null; }));
 
   // ---------- Device location (only when the user asks for it) ----------
   let watchId = null;
@@ -400,12 +445,35 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }).addTo(map);
   map.attributionControl.setPrefix(false);
   map.createPane("buses").style.zIndex = 700;
-  base.getMaplibreMap().once("load", () => {
-    const gl = base.getMaplibreMap();
-    gl.getStyle().layers.forEach(l => {
-      if (l.layout && l.layout["text-field"]) gl.setLayoutProperty(l.id, "text-field", ["coalesce", ["get", "name:he"], ["get", "name"]]);
-    });
-  });
+  // Hebrew street names (again after every style change, e.g. the night map).
+  const glMap = base.getMaplibreMap();
+  const hebLabels = () => {
+    try {
+      glMap.getStyle().layers.forEach(l => {
+        if (l.layout && l.layout["text-field"]) glMap.setLayoutProperty(l.id, "text-field", ["coalesce", ["get", "name:he"], ["get", "name"]]);
+      });
+    } catch (e) { /* style still loading */ }
+  };
+  glMap.on("style.load", hebLabels);
+  glMap.once("load", hebLabels);
+
+  // ---------- Night mode: dark colours and a dark map after sunset (or always / never, by choice) ----------
+  const STYLE_DAY = "https://tiles.openfreemap.org/styles/positron", STYLE_NIGHT = "https://tiles.openfreemap.org/styles/dark";
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  let mapStyle = STYLE_DAY;
+  function isNight() {
+    const p = store.get("pref.theme", "auto");
+    if (p !== "auto") return p === "dark";
+    const t = DEMO ? state.simT : nowIL(), sun = sunTimes(ilToday());
+    return t > sun.set + 1200 || t < sun.rise;
+  }
+  function applyTheme() {
+    const night = isNight();
+    document.documentElement.classList.toggle("night", night);
+    if (metaTheme) metaTheme.content = night ? "#0b1120" : "#03132d";
+    const want = night ? STYLE_NIGHT : STYLE_DAY;
+    if (want !== mapStyle) { mapStyle = want; try { glMap.setStyle(want); } catch (e) {} }
+  }
 
   const root = document.documentElement;
   const DENSITY = { normal: 1, compact: .87, mini: .75 };
@@ -812,7 +880,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const box = document.createElement("div");
     box.className = "picker";
     box.style.setProperty("--c", line.color);
-    box.innerHTML = `
+    box.innerHTML = `${obStep === 2 ? `<div class="ob-step">שלב 2 מתוך 3</div>` : ""}
       <div class="pk-title">באיזו תחנה עולים?</div>
       <div class="pk-sub">קו ${line.id} · ${dir.from.split("-")[0]} ← ${dir.to.split("-")[0]}</div>
       <button class="btn btn-primary pk-near">${PIN_SVG}התחנה הכי קרובה אליי</button>
@@ -863,6 +931,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     renderSlow();
     if (!isSide()) { snap = 1; applySheet(); }
     requestAnimationFrame(() => fitVisible(true));
+    if (obStep === 2) showOnboard(3);
   }
   const resetSignKinds = () => routes.forEach(r => r.signs.forEach(m => { const el = m.getElement && m.getElement(); if (el) el.dataset.kind = "x"; }));
 
@@ -925,6 +994,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   // ---------- Live stop board: every line at my stop, with the Ministry's real-time ETA ----------
   const boardState = { code: null, rows: null, err: false, busy: false };
   async function pollBoard() {
+    if (shabbatOn) return;
     if (DEMO || !RELAY || state.mode !== "plan" || boardState.busy) return;
     const line = primaryLine(), mi = mineIdx(line);
     if (mi == null) return;
@@ -1348,16 +1418,17 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
           veh.classList.toggle("labeled", labeled);
           veh.classList.toggle("is-live", trip.fresh && !DEMO);
           veh.classList.toggle("is-stale", !!trip.gps && !trip.fresh && !DEMO);
+          veh.classList.toggle("is-est", !trip.gps && !DEMO); // timetable only: see-through, dashed ring
           v.marker.setZIndexOffset(isFocus ? 1000 : primary ? 500 : 0);
           if (isFocus || labeled) {
             const waiting = trip.phase === "waiting";
-            const txt = isFocus
-              ? (trip.gps && !waiting ? `נקלט כאן לפני ${ago(trip.age)} · ` : "") + vehCallout(line, dir, trip, t)
-              : waiting ? `יוצא ב-${fmtClock(trip.dep + trip.delay)}` : trip.gps ? `לפני ${ago(trip.age)}` : "";
+            // Just one short fact: when it was last picked up (or when it leaves / that it's by timetable).
+            const txt = waiting ? `יוצא ב-${fmtClock(trip.dep + trip.delay)}`
+              : trip.gps ? `נקלט לפני ${ago(trip.age)}` : isFocus ? "לפי לוח זמנים" : "";
             const el2 = veh.querySelector(".veh-text");
             if (el2.textContent !== txt) el2.textContent = txt;
             placeCallout(veh, ll);
-            const src = DEMO ? "הדגמה" : waiting ? "עוד לא יצא" : trip.fresh ? "LIVE" : trip.gps ? "GPS ישן" : "לפי לו״ז";
+            const src = DEMO ? "הדגמה" : "";
             const el3 = veh.querySelector(".veh-src");
             if (el3.textContent !== src) el3.textContent = src;
           }
@@ -1522,6 +1593,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       return;
     }
     if (key === "rotate") { setRotation(val); syncViewPop(); return; }
+    if (key === "theme") { store.set("pref.theme", val); syncViewPop(); applyTheme(); return; }
     store.set("pref." + key, val);
     syncViewPop();
     if (key === "layout") relayout();
@@ -1623,6 +1695,108 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   setInterval(checkUpdate, 15 * 60000);
   setInterval(() => { if (applyDay()) renderSlow(); }, 60000);
 
+  // ---------- First time: 3 short steps (line → stop → how far I walk) ----------
+  let obEl = null;
+  function finishOnboard(msg) {
+    obStep = 0;
+    store.set("onboarded", true);
+    if (obEl) obEl.hidden = true;
+    if (msg) toast(msg);
+  }
+  function showOnboard(step) {
+    obStep = step;
+    if (!obEl) { obEl = document.createElement("div"); obEl.className = "onboard"; document.body.appendChild(obEl); }
+    if (step === 2) {
+      obEl.hidden = true;
+      state.mode = "plan"; store.set("mode", "plan");
+      switchContext();
+      state.picking = true;
+      buildSheet();
+      if (!isSide()) { snap = 3; applySheet(); }
+      return;
+    }
+    obEl.hidden = false;
+    if (step === 1) {
+      const chosen = new Set();
+      let dir = state.dir;
+      obEl.innerHTML = `<div class="ob-card">
+        <div class="ob-step">שלב 1 מתוך 3</div>
+        <h2>שלום! 👋 איזה קו אתם לוקחים?</h2>
+        <p class="ob-p">אפשר לבחור יותר מאחד</p>
+        <div class="ob-lines">${DATA.lines.map(l => `<button data-line="${l.id}" style="--c:${l.color}"><b>${l.id}</b><span>${ends(l)}</span></button>`).join("")}</div>
+        <h3>ולאן בדרך כלל?</h3>
+        <div class="ob-dir">${["to", "back"].map(k => `<button data-dir="${k}" class="${k === dir ? "is-on" : ""}">${k === "to" ? "יציאה מהקריה" : "חזרה לקריה"}</button>`).join("")}</div>
+        <button class="ob-next" disabled>המשך</button>
+        <button class="link-btn ob-skip">רק להסתכל על המפה</button>
+      </div>`;
+      const next = obEl.querySelector(".ob-next");
+      obEl.querySelectorAll("[data-line]").forEach(b => b.addEventListener("click", () => {
+        const id = b.dataset.line;
+        if (chosen.has(id)) chosen.delete(id); else chosen.add(id);
+        b.classList.toggle("is-on", chosen.has(id));
+        next.disabled = !chosen.size;
+      }));
+      obEl.querySelectorAll("[data-dir]").forEach(b => b.addEventListener("click", () => {
+        dir = b.dataset.dir;
+        obEl.querySelectorAll("[data-dir]").forEach(x => x.classList.toggle("is-on", x === b));
+      }));
+      next.addEventListener("click", () => {
+        state.lines = DATA.lines.map(l => l.id).filter(x => chosen.has(x));
+        state.primary = state.lines[0];
+        state.dir = dir;
+        store.set("lines", state.lines); store.set("primary", state.primary); store.set("dir", dir);
+        showOnboard(2);
+      });
+      obEl.querySelector(".ob-skip").addEventListener("click", () => { finishOnboard(); setMode("map"); });
+    } else if (step === 3) {
+      obEl.innerHTML = `<div class="ob-card">
+        <div class="ob-step">שלב 3 מתוך 3</div>
+        <h2>כמה זמן לוקח לכם להגיע לתחנה?</h2>
+        <div class="ob-min"><button data-m="1" aria-label="עוד דקה">+</button><b></b><button data-m="-1" aria-label="פחות דקה">−</button></div>
+        <button class="ob-next">סיום — בואו נתחיל</button>
+        <button class="ob-gps">📍 עדיף לחשב לפי המיקום שלי</button>
+      </div>`;
+      const paint = () => { obEl.querySelector(".ob-min b").textContent = `${state.loc.minutes} דק׳ הליכה`; };
+      paint();
+      obEl.querySelectorAll("[data-m]").forEach(b => b.addEventListener("click", () => {
+        state.loc.minutes = Math.max(1, Math.min(20, state.loc.minutes + +b.dataset.m));
+        state.loc.how = "minutes"; saveLoc(); paint(); renderSlow();
+      }));
+      const done = "מוכן! 🎉 המספר הגדול אומר לכם בעוד כמה דקות לצאת מהבית";
+      obEl.querySelector(".ob-next").addEventListener("click", () => { state.loc.how = "minutes"; saveLoc(); syncGeoWatch(); renderSlow(); finishOnboard(done); });
+      obEl.querySelector(".ob-gps").addEventListener("click", () => { state.loc.how = "gps"; saveLoc(); syncGeoWatch(); renderSlow(); finishOnboard(done); });
+    }
+  }
+  document.getElementById("obRestart").addEventListener("click", () => { closeSettings(); showOnboard(1); });
+
+  // ---------- Shabbat: the app rests from candle lighting until Shabbat (or the holiday) ends ----------
+  function checkShabbat() {
+    const info = shabbatInfo();
+    if (!info) { if (shabbatOn) location.reload(); return; }
+    let el = document.getElementById("shabbat");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "shabbat"; el.className = "shabbat";
+      el.innerHTML = `<div class="sb-glow"></div>
+        <div class="sb-candles" aria-hidden="true">
+          <div class="sb-candle"><i class="sb-flame"></i><b></b></div>
+          <div class="sb-candle"><i class="sb-flame"></i><b></b></div>
+        </div>
+        <h1 class="sb-title"></h1>
+        <p class="sb-sub"></p>
+        <p class="sb-back"></p>`;
+      document.body.appendChild(el);
+      if (document.body.contains(splash)) splash.remove();
+      if (obEl) obEl.hidden = true;
+    }
+    shabbatOn = true;
+    const name = info.chag ? "חג" : "שבת";
+    el.querySelector(".sb-title").textContent = info.chag ? "חג שמח" : "שבת שלום";
+    el.querySelector(".sb-sub").textContent = `האפליקציה שומרת ${name} ונחה עד צאת ה${name}`;
+    const when = info.days === 0 ? "היום" : info.days === 1 ? (info.chag ? "מחר" : "במוצאי שבת") : "בעוד " + info.days + " ימים";
+    el.querySelector(".sb-back").textContent = `נחזור לפעול ${when} ב-${fmtClock(info.until)}`;
+  }
+
   // ---------- Loop ----------
   let last = performance.now(), slowAcc = 0;
   function tick(now) {
@@ -1636,6 +1810,10 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }
 
   updateZoomClasses();
+  applyTheme();
+  setInterval(applyTheme, 60000);
+  checkShabbat();
+  setInterval(checkShabbat, 30000);
   syncGeoWatch();
   if (!DEMO) applyUsualDir();
   switchContext();
@@ -1651,5 +1829,9 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   });
   // Count the direction actually used (after a minute), so the app learns your routine.
   setTimeout(() => learnDir(state.dir), 60000);
+  if (!store.get("onboarded", false)) {
+    if (store.get("lines", null) == null && !DEMO && !shabbatOn) showOnboard(1);
+    else store.set("onboarded", true);
+  }
   requestAnimationFrame(tick);
 })();
