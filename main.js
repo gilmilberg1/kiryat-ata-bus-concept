@@ -1154,6 +1154,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   // ---------- Rendering ----------
   const srcText = (trip, t) => {
     if (DEMO) return { live: false, txt: "מצב הדגמה · לפי לוח הזמנים" };
+    // Waiting at the first stop: buses there report rarely, so an old fix there is normal, not a broken feed.
+    if (trip && trip.gps && trip.phase === "waiting") return { cls: "", badge: "בתחנת המוצא", txt: `עוד לא יצא לדרך · יוצא ב-${fmtClock(trip.dep + trip.delay)}` };
     if (trip && trip.gps) {
       const dl = trip.delay, late = dl > 90 ? `מאחר ${mins(dl)} דק׳` : dl < -90 ? `מקדים ${mins(-dl)} דק׳` : "בזמן";
       return trip.fresh
@@ -1573,7 +1575,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
           veh.classList.toggle("is-est", !trip.gps && !DEMO); // timetable only: drawn see-through and dashed
           v.marker.setZIndexOffset(isFocus ? 1000 : primary ? 500 : 0);
           if (isFocus) {
-            const txt = (trip.gps ? `נקלט כאן לפני ${ago(trip.age)} · ` : "") + vehCallout(line, dir, trip, t), el2 = veh.querySelector(".veh-text");
+            const txt = (trip.gps && trip.phase !== "waiting" ? `נקלט כאן לפני ${ago(trip.age)} · ` : "") + vehCallout(line, dir, trip, t), el2 = veh.querySelector(".veh-text");
             if (el2.textContent !== txt) el2.textContent = txt;
             placeCallout(veh, ll);
             const src = DEMO ? "הדגמה" : trip.fresh ? "LIVE" : trip.gps ? "GPS ישן" : "לפי לו״ז";
