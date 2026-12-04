@@ -13,7 +13,7 @@
   // Live positions in real time: our Cloudflare Worker relays curlbus.app (Ministry of Transport SIRI). See worker/.
   // Stride (above) is only a fallback: it is an archive and runs ~15 minutes behind.
   const RELAY = params.has("relay") ? params.get("relay") : "https://bus-relay.gilmilberg1.workers.dev/";
-  const POLL_MS = 5000;   // the live feed refreshes about every 30 s; ask often so a new fix shows within seconds
+  const POLL_MS = 10000;  // the live feed refreshes about every 30 s and the relay caches 15 s: asking more often gains nothing
 const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this recent; older fixes are ignored
 
   const BUS_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M7 2h10a3 3 0 0 1 3 3v11.5a1.5 1.5 0 0 1-1 1.41V20a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1.5H8V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-2.09a1.5 1.5 0 0 1-1-1.41V5a3 3 0 0 1 3-3zM6.5 5.5v5.5h11V5.5zM8 13.5a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm8 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5z"/></svg>`;
@@ -317,6 +317,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         return body;
       }));
       const visits = answers.flatMap(a => a.visits || []);
+      const partial = answers.some(a => a.errors && a.errors.length);
+      relayOkAt = Date.now();
       for (const [k, v] of lastFix) if (Date.now() - v.fix > 1800e3) { lastFix.delete(k); motion.delete(k); }
       for (const dir of dirs) {
         const best = new Map(); // the same bus shows up at several stops: keep its newest fix
@@ -333,6 +335,9 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         }
         const trips = new Map();
         for (const [k, v] of best) addTrip(trips, trackMotion(k, gpsTrip(dir, ilSeconds(parseTs(v.departed)), ilSeconds(new Date(v.fix)), v.lat, v.lon)), k);
+        // Some stops failed and this line got nothing: keep what we had (if recent) instead of wiping live buses.
+        const prev = state.gps.get(dir.line_ref);
+        if (!trips.size && partial && prev && prev.src === "live" && Date.now() - prev.at < 120e3) continue;
         state.gps.set(dir.line_ref, { trips, at: Date.now(), error: false, src: "live" });
       }
     } finally { clearTimeout(timer); }
@@ -366,10 +371,15 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }
   // Never stack a new poll on one still running (Stride can take close to a minute).
   let polling = null;
+  let relayOkAt = 0;
   async function pollAll() {
     const dirs = state.lines.map(id => dirOf(lineById(id)));
     if (RELAY) {
-      try { return await pollRelay(dirs); } catch (e) { /* relay down: fall back to the archive */ }
+      try { return await pollRelay(dirs); } catch (e) {
+        // A short hiccup: keep showing the live buses we have. Only a longer outage falls back to the archive,
+        // which runs ~10 minutes behind (that is where "picked up 9 minutes ago" came from).
+        if (Date.now() - relayOkAt < 120e3) return;
+      }
     }
     await Promise.all(dirs.map(pollOne));
   }

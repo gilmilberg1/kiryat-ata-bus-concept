@@ -4,11 +4,15 @@
 //   GET https://<your-worker>.workers.dev/?stops=41650,47329
 //   -> { "at": "...", "visits": [ { stop, line, line_name, dest, trip, vehicle, departed, eta, fix, lat, lon }, ... ], "errors": [...] }
 //
-// Each stop's answer is cached for 5 seconds at Cloudflare, so many phones share one upstream request.
+// Each stop's answer is cached for 15 seconds at Cloudflare, so many phones share one upstream request
+// (the Ministry's data only changes about every 30 s anyway). curlbus.app limits how often it may be asked
+// (HTTP 429): then we wait a little before asking again, and meanwhile serve the last good answer (up to 5 minutes old).
 
 const UPSTREAM = "https://curlbus.app/";
 const MAX_STOPS = 8;
-const CACHE_S = 5;
+const CACHE_S = 15;      // fresh answer per stop
+const LAST_S = 300;      // last good answer, used while curlbus refuses
+const BACKOFF_S = 20;    // after a refusal, don't ask curlbus again for this long
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -21,16 +25,33 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
   headers: { ...cors, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
 });
 
+const cacheRes = (body, s) => new Response(body, { headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${s}` } });
 async function fetchStop(stop, ctx) {
   const cache = caches.default;
   const key = new Request(`https://relay.cache/stop/${stop}`);
+  const lastKey = new Request(`https://relay.cache/last/${stop}`);
+  const offKey = new Request("https://relay.cache/backoff");
   let res = await cache.match(key);
   if (!res) {
-    const up = await fetch(UPSTREAM + stop, { headers: { Accept: "application/json", "User-Agent": "kiryat-ata-bus relay" } });
-    if (!up.ok) throw new Error(`stop ${stop}: HTTP ${up.status}`);
-    const body = await up.text();
-    res = new Response(body, { headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${CACHE_S}` } });
-    ctx.waitUntil(cache.put(key, res.clone()));
+    let failed = null;
+    if (await cache.match(offKey)) failed = "curlbus busy (waiting)";
+    else {
+      try {
+        const up = await fetch(UPSTREAM + stop, { headers: { Accept: "application/json", "User-Agent": "kiryat-ata-bus relay" } });
+        if (up.ok) {
+          const body = await up.text();
+          res = cacheRes(body, CACHE_S);
+          ctx.waitUntil(Promise.all([cache.put(key, res.clone()), cache.put(lastKey, cacheRes(body, LAST_S))]));
+        } else {
+          failed = `HTTP ${up.status}`;
+          if (up.status === 429) ctx.waitUntil(cache.put(offKey, cacheRes("1", BACKOFF_S)));
+        }
+      } catch (e) { failed = String(e && e.message || e); }
+    }
+    if (!res) {
+      res = await cache.match(lastKey);
+      if (!res) throw new Error(`stop ${stop}: ${failed}`);
+    }
   }
   const data = await res.json();
   const out = [];
