@@ -1037,6 +1037,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   // ---------- Rendering ----------
   const srcText = (trip, t) => {
     if (DEMO) return { live: false, txt: "מצב הדגמה · לפי לוח הזמנים" };
+    // Still at the first stop: such buses rarely report their position, so say so plainly instead of "timetable only".
+    if (trip && trip.phase === "waiting") return { cls: "", badge: "עוד לא יצא", txt: `עוד לא יצא לדרך · יוצא מתחנת המוצא ב-${fmtClock(trip.dep + trip.delay)}` };
     if (trip && trip.gps) {
       const dl = trip.delay, late = dl > 90 ? `מאחר ${mins(dl)} דק׳` : dl < -90 ? `מקדים ${mins(-dl)} דק׳` : "בזמן";
       return trip.fresh
@@ -1316,6 +1318,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         if (v.hdg == null) v.hdg = target;
         v.hdg += (((target - v.hdg + 540) % 360) - 180) * 0.12;
         const isFocus = primary && trip.key === focusKey;
+        // Map-only mode, or no stop chosen for this line: every bus gets a small label (LIVE + how fresh).
+        const labeled = !isFocus && (state.mode === "map" || mineIdx(line) == null);
         if (isFocus) followLL = ll;
         const el = v.marker.getElement();
         if (el) {
@@ -1323,14 +1327,19 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
           veh.querySelector(".veh-rot").style.transform = `rotate(${v.hdg}deg)`;
           veh.classList.toggle("is-stopped", trip.phase !== "moving");
           veh.classList.toggle("minor", !isFocus);
+          veh.classList.toggle("labeled", labeled);
           veh.classList.toggle("is-live", trip.fresh && !DEMO);
           veh.classList.toggle("is-stale", !!trip.gps && !trip.fresh && !DEMO);
           v.marker.setZIndexOffset(isFocus ? 1000 : primary ? 500 : 0);
-          if (isFocus) {
-            const txt = (trip.gps ? `נקלט כאן לפני ${ago(trip.age)} · ` : "") + vehCallout(line, dir, trip, t), el2 = veh.querySelector(".veh-text");
+          if (isFocus || labeled) {
+            const waiting = trip.phase === "waiting";
+            const txt = isFocus
+              ? (trip.gps && !waiting ? `נקלט כאן לפני ${ago(trip.age)} · ` : "") + vehCallout(line, dir, trip, t)
+              : waiting ? `יוצא ב-${fmtClock(trip.dep + trip.delay)}` : trip.gps ? `לפני ${ago(trip.age)}` : "";
+            const el2 = veh.querySelector(".veh-text");
             if (el2.textContent !== txt) el2.textContent = txt;
             placeCallout(veh, ll);
-            const src = DEMO ? "הדגמה" : trip.fresh ? "LIVE" : trip.gps ? "GPS ישן" : "לפי לו״ז";
+            const src = DEMO ? "הדגמה" : waiting ? "עוד לא יצא" : trip.fresh ? "LIVE" : trip.gps ? "GPS ישן" : "לפי לו״ז";
             const el3 = veh.querySelector(".veh-src");
             if (el3.textContent !== src) el3.textContent = src;
           }
