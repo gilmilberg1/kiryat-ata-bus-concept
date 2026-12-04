@@ -64,6 +64,26 @@ Earlier work (before this session): plan/map modes, multi-line selection, stop p
 home point, GPS), "catch it by car" suggestions, density and rotation settings, fullscreen handling, auto-update of
 installed phones.
 
+## ⚠️ Live data: curlbus rate-limits us (found 2026-12-04)
+
+`curlbus.app` started answering the Worker with **HTTP 429**. The app then fell back to Stride, which runs ~10 min
+behind, so users saw "picked up 9 minutes ago".
+
+The fix (v27 + Worker redeployed):
+- **Worker:**
+  - caches each stop for 15 s;
+  - after a 429, waits 20 s before asking curlbus again;
+  - meanwhile serves the last good answer (up to 5 minutes old).
+- **App:**
+  - polls every 10 s;
+  - keeps the live buses through relay failures shorter than 2 minutes, without falling back to Stride.
+
+This only reduces the problem. The real fix is our own MoT SIRI access plus one shared collector (see the go-live notes
+in the chat history: one fetcher, one shared snapshot file).
+
+**Two agents work on this repo.** Always `git fetch` and merge `origin/main` before pushing. Bump `main.js?v=` to a
+number **higher than the one on `main`**: phones only reload when the number changes.
+
 ## Known gaps / ideas not done
 
 - **The `data.js` generator is missing from the repo.** The timetable is from 2026-11-29 and will go stale when MoT
