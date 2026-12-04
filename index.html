@@ -15,15 +15,38 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="styles.css?v=18">
+  <link rel="stylesheet" href="styles.css?v=19">
 </head>
 <body>
   <div id="splash" class="splash">
     <div class="sp-art" aria-hidden="true">
-      <img src="icon.svg?v=4#ride" alt="">
+      <img src="icon.svg?v=5#track" alt="">
+      <div class="sp-vehicle"><svg viewBox="-30 -15 60 30"><use href="icon.svg?v=5#bus"/></svg></div>
     </div>
     <button type="button" class="sp-go">התחל</button>
   </div>
+  <script>
+    // Sample the curve once. The compositor can then move the bus while the map initializes.
+    const launchArt = document.querySelector(".sp-art");
+    requestAnimationFrame(() => {
+      const duration = 2400;
+      launchArt.dataset.started = performance.now();
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const route = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      route.setAttribute("d", "M154 426 C308 399 94 366 163 313 S251 286 261 254");
+      const length = route.getTotalLength();
+      const frames = Array.from({length: 97}, (_, i) => {
+        const distance = length * .91 * i / 96;
+        const point = route.getPointAtLength(distance);
+        const next = route.getPointAtLength(distance + .25);
+        const angle = Math.atan2(next.y - point.y, next.x - point.x) * 180 / Math.PI;
+        return {transform: `translate(${point.x / 5.12}%, ${point.y / 5.12}%) rotate(${angle}deg)`};
+      });
+      launchArt.querySelector(".sp-vehicle").animate(frames, {
+        duration, easing: "cubic-bezier(.25,.15,.75,.9)", fill: "forwards"
+      });
+    });
+  </script>
   <button id="fsPill" class="fs-pill" hidden>⤢ חזרה למסך מלא</button>
   <div id="map" dir="ltr"></div>
 
@@ -114,6 +137,6 @@
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
   <script src="data.js?v=11"></script>
-  <script src="main.js?v=25"></script>
+  <script src="main.js?v=26"></script>
 </body>
 </html>
