@@ -69,7 +69,8 @@ async function daysFor(lineRef) {
   for (let i = 0; i < dirs.length; i += 4) {
     await Promise.all(dirs.slice(i, i + 4).map(async ({ id, d }) => {
       try {
-        const days = await daysFor(d.line_ref);
+        // Lines cut to our area start before their first stop here: shift by that lead (seconds).
+        const days = (await daysFor(d.line_ref)).map(x => x.map(v => (v + (d.lead || 0)) % 86400).sort((a, b) => a - b));
         if (!days.some(x => x.length)) throw new Error("no rides found");
         d.days = days;
         const weekday = [0, 1, 2, 3, 4].map(k => days[k]).sort((a, b) => b.length - a.length)[0];

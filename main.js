@@ -229,8 +229,9 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     for (let i = 1; i < c.length; i++) cum.push(cum[i - 1] + dist(c[i - 1], c[i]));
     const total = cum[cum.length - 1];
     const k = total / (dir.legs.reduce((s, l) => s + l, 0) || 1);
-    const stopD = [0];
+    let stopD = [0];
     dir.legs.forEach(l => stopD.push(stopD[stopD.length - 1] + l * k));
+    if (dir.auto && c.length === dir.stops.length) stopD = cum.slice(); // drawn through the stops: each stop is a shape point
     const off = dir.stops.map(s => s[4]);
     Object.assign(dir, { cum, total, stopD, off, dur: off[off.length - 1] });
   }
@@ -455,10 +456,10 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   // ---------- Device location (only when the user asks for it) ----------
   let watchId = null;
   function syncGeoWatch() {
-    const want = planOpen() && state.loc.how === "gps";
+    const v = cur(), want = (planOpen() && state.loc.how === "gps") || (v && v.v === "go" && !v.from);
     if (want && watchId == null && navigator.geolocation) {
       watchId = navigator.geolocation.watchPosition(
-        p => { state.gpsPos = [p.coords.latitude, p.coords.longitude]; drawMe(); },
+        p => { state.gpsPos = [p.coords.latitude, p.coords.longitude]; nearLL = state.gpsPos; nearAt = Date.now(); drawMe(); },
         () => { toast("לא הצלחנו לזהות מיקום — אפשר לבחור על המפה"); },
         { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 });
     } else if (!want && watchId != null) {
@@ -717,15 +718,20 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   function fitVisible(focus, fly) {
     const v = cur(), b = L.latLngBounds([]), line = viewLine();
     if (!v) return;
-    if (v.v === "home" && focus && !state.pickMap) { // the card in the middle (and me, when close)
-      const c = heroBox.querySelector(".hc.is-on[data-code]");
-      if (c) {
-        const pts = [STOPS.get(c.dataset.code).ll];
-        if (nearLL && L.latLng(nearLL).distanceTo(pts[0]) < 1500) pts.push(nearLL);
-        const mp = mapPadding(), opt = { paddingTopLeft: mp.tl, paddingBottomRight: mp.br, maxZoom: 17 };
-        if (fly && !calm.matches) map.flyToBounds(L.latLngBounds(pts), Object.assign(opt, { duration: 0.6 })); else map.fitBounds(L.latLngBounds(pts), opt);
-        return;
-      }
+    if (v.v === "route" || v.v === "go") { // from, to and the chosen way
+      const from = v.v === "route" ? routeFrom(v) : (v.from ? v.from.ll : nearLL);
+      const pts = [v.to.ll].concat(from ? [from] : []);
+      const o = v.v === "route" ? (v.opts || []).find(x => optKey(x) === v.sel) : v.opt;
+      if (o) o.legs.forEach(l => { pts.push(stopLL(l.dir.stops[l.i])); pts.push(stopLL(l.dir.stops[l.j])); });
+      const mp = mapPadding(), opt = { paddingTopLeft: mp.tl, paddingBottomRight: mp.br, maxZoom: 16.5 }, bb = L.latLngBounds(pts);
+      if (fly && !calm.matches) map.flyToBounds(bb, Object.assign(opt, { duration: 0.7 })); else map.fitBounds(bb, opt);
+      return;
+    }
+    if (v.v === "home" && !state.pickMap && nearLL) { // me and the stops around me
+      const pts = [nearLL].concat(nearStops(5).map(x => x.st.ll));
+      const mp = mapPadding(), opt = { paddingTopLeft: mp.tl, paddingBottomRight: mp.br, maxZoom: 17 };
+      if (fly && !calm.matches) map.flyToBounds(L.latLngBounds(pts), Object.assign(opt, { duration: 0.7 })); else map.fitBounds(L.latLngBounds(pts), opt);
+      return;
     }
     if (line) {
       const dir = dirOf(line), d = decisions.get(line.id);
@@ -851,7 +857,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   const viewLine = () => { const v = cur(); return v && (v.v === "line" || v.v === "trip") && v.id ? lineById(v.id) : null; };
   const mapLines = () => { const l = viewLine(); return l ? [l.id] : []; };
   const planOpen = () => { const v = cur(); return !!(v && v.v === "trip" && v.plan); };
-  const SNAP = { home: 2, stop: 2, lines: 3, line: 2, trip: 2 };
+  const SNAP = { home: 2, route: 2, go: 2, stop: 2, lines: 3, line: 2, trip: 2 };
 
   function enterView() {
     const v = cur();
@@ -865,6 +871,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     }
     root.dataset.view = v.v;
     extraSig = "";
+    busLayer.clearLayers();
     syncGeoWatch();
     buildRoutes();
     buildStopsLayer();
@@ -887,6 +894,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const big = state.pickMap;
     for (const st of STOPS.values()) {
       if (v.v === "stop" && st.code === v.code) continue;
+      if (v.v === "home" && !big && (!nearLL || L.latLng(st.ll).distanceTo(nearLL) > 700)) continue; // only the stops around me
       L.circleMarker(st.ll, { radius: big ? 8 : 5.5, color: "#334155", weight: big ? 3 : 2, fillColor: "#fff", fillOpacity: v.v === "stop" ? .3 : 1, opacity: v.v === "stop" ? .3 : 1 })
         .bindTooltip(st.name, { direction: "top", className: "stop-label" })
         .on("click", () => openStop(st.code))
@@ -897,6 +905,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   function renderExtra(now) {
     const v = cur();
     if (v.v === "home") { renderHomeMap(now); return; }
+    if (v.v === "route" || v.v === "go") return; // they draw their own map
     let pin = null, items = [];
     if (v.v === "stop") {
       pin = STOPS.get(v.code);
@@ -926,24 +935,6 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         pane: "buses", keyboard: false,
         icon: L.divIcon({ className: "", iconSize: [54, 30], iconAnchor: [27, 15], html: `<div class="xb${a.fresh ? "" : " old"}" style="--c:${c}">${BUS_SVG}<b>${esc(a.v.line_name)}</b></div>` })
       }).on("click", () => openTripFromVisit(v.code, a.v)).addTo(extraLayer);
-    }
-  }
-
-  function renderHomeMap(now) {
-    const bs = homeBubbles(now);
-    const sig = JSON.stringify(["home", nearLL, bs.map(b => [b.st.code, b.on, b.n.line, b.n.when, b.n.none, b.n.loading])]);
-    if (sig === extraSig) return;
-    extraSig = sig;
-    extraLayer.clearLayers();
-    if (nearLL) L.marker(nearLL, { interactive: false, keyboard: false, zIndexOffset: 500,
-      icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="me-dot"></div>` }) }).addTo(extraLayer);
-    for (const b of bs) {
-      const n = b.n, inner = n.loading ? `<span class="spin"></span>` : n.none || n.off ? `<span class="nb-z">😴</span>`
-        : `<b style="--c:${n.color}">${esc(n.line)}</b><span>${esc(n.when)}</span>`;
-      const arrow = `<i class="nb-pt">${b.deg == null ? "" : `<svg viewBox="0 0 24 24" style="transform:rotate(${b.deg}deg)"><path d="M12 4l7 14-7-4-7 4z"/></svg>`}</i>`;
-      L.marker(b.st.ll, { keyboard: false, zIndexOffset: b.on ? 900 : 400,
-        icon: L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: `<div class="nb-w${b.on ? " is-on" : ""}">${arrow}<div class="nb"><div class="nb-card">${inner}</div>${b.on ? `<div class="nb-name">${esc(shortName(b.st.name))}</div>` : ""}</div></div>` })
-      }).on("click", () => openStop(b.st.code)).addTo(extraLayer);
     }
   }
 
@@ -1067,7 +1058,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     rows = []; chips = []; passedToggle = null;
     const v = cur(), line = viewLine();
     root.style.setProperty("--line-c", line ? line.color : "#0f172a");
-    ({ home: buildHome, stop: buildStop, lines: buildLines, line: buildLine, trip: buildTrip })[v.v](v);
+    ({ home: buildHome, route: buildRoute, go: buildGo, stop: buildStop, lines: buildLines, line: buildLine, trip: buildTrip })[v.v](v);
     requestAnimationFrame(() => applySheet());
   }
   function viewHead(title, sub, end = "") {
@@ -1111,16 +1102,20 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     return n ? `האוטובוס הבא לפי לוח הזמנים: <b style="color:${n.line.color}">${n.line.id}</b> ב-${fmtClock(n.at)}` : "אין עוד נסיעות היום לפי לוח הזמנים";
   };
 
-  // Home: answers without tapping. A row of cards (my saved stops, then the stops nearest to me), each with
-  // its next bus; the map follows the card in the middle and shows a bubble per stop. One search box finds
-  // stops (name / street / number) and lines.
+  // =====================================================================================================
+  // "איך מגיעים ל...?" — the app's main question.
+  //   home  ("לאן?")        : pick a destination (search, my places, popular places); "I'm at a stop" card.
+  //   route ("איך מגיעים") : up to 3 ways, each "leave in N min · walk → line → walk · arrive HH:MM".
+  //   go    ("בדרך")       : step by step until arrival, live.
+  // =====================================================================================================
   function stopItem(st) {
     return `<li data-code="${st.code}"><span class="st-ic">${STOP_SVG}</span><span class="pk-tx"><b>${esc(st.name)}</b><em class="st-side">${esc(stopSide(st))}</em><small>תחנה ${st.code} · ${esc(lineIds(st))}</small></span></li>`;
   }
-  // Where I am (kept for the whole visit, so going back to the first screen doesn't lose it).
+  // Where I am (kept for the whole visit).
   let nearLL = null, nearAt = 0, locating = null;
   function locateMe(quiet) {
     if (!navigator.geolocation) { if (!quiet) toast("הדפדפן לא תומך במיקום"); return Promise.resolve(null); }
+    if (nearLL && Date.now() - nearAt < 60000) return Promise.resolve(nearLL);
     if (locating) return locating;
     locating = new Promise(res => navigator.geolocation.getCurrentPosition(pos => {
       nearLL = [pos.coords.latitude, pos.coords.longitude]; nearAt = Date.now();
@@ -1128,25 +1123,17 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       locating = null; res(nearLL);
     }, () => {
       locating = null;
-      if (!quiet) toast("לא הצלחנו לדעת איפה אתם. צריך לאשר גישה למיקום (בלחיצה על המנעול ליד כתובת האתר), או לחפש תחנה.");
+      if (!quiet) toast("לא הצלחנו לדעת איפה אתם. צריך לאשר גישה למיקום (בלחיצה על המנעול ליד כתובת האתר).");
       res(null);
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }));
     return locating;
   }
-  const nearStops = (n = 6) => !nearLL ? [] : [...STOPS.values()].map(st => ({ st, d: L.latLng(st.ll).distanceTo(nearLL) }))
+  const nearStops = (n = 6, ll = nearLL) => !ll ? [] : [...STOPS.values()].map(st => ({ st, d: L.latLng(st.ll).distanceTo(ll) }))
     .sort((a, b) => a.d - b.d).slice(0, n);
   const fmtDist = d => d < 1000 ? Math.round(d / 10) * 10 + " מ׳" : (d / 1000).toFixed(1) + " ק״מ";
-  const walkMin = d => Math.max(1, Math.round(d * 1.3 / 80));
-  // The cards on the first screen: saved stops first, then the nearest ones.
-  function homeCards() {
-    const out = favs().map(f => ({ code: f.code, fav: f }));
-    for (const { st, d } of nearStops(6)) {
-      const c = out.find(x => x.code === st.code);
-      if (c) c.d = d; else out.push({ code: st.code, d });
-    }
-    return out;
-  }
-  // Which way the buses leave this stop (degrees from north), from the route of a line that stops here.
+  const walkS = d => Math.round(d * 1.3 / 80 * 60); // streets aren't straight: ×1.3, 80 m a minute
+  const walkMin = d => Math.max(1, Math.round(walkS(d) / 60));
+  // Which way the buses leave this stop (degrees from north).
   const bearingCache = new Map();
   function stopBearing(st) {
     if (bearingCache.has(st.code)) return bearingCache.get(st.code);
@@ -1160,167 +1147,477 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     bearingCache.set(st.code, deg);
     return deg;
   }
-  // The next bus at a stop, short: { html, color, eta } (live first, else the timetable).
+  // The next bus at a stop, short (live first, else the timetable).
   function nextShort(code, now, t) {
     const c = stopCache.get(code), a = (arrivalsAt(code, now) || [])[0];
-    if (a) {
-      const col = visitColor(a.v);
-      return { line: a.v.line_name, color: col, eta: a.eta, when: a.eta < 60 ? "מגיע" : a.eta < 5400 ? `${mins(a.eta)} דק׳` : fmtClock(t + a.eta), live: a.fresh, dest: a.v.dest };
-    }
+    if (a) return { line: a.v.line_name, color: visitColor(a.v), eta: a.eta, when: a.eta < 60 ? "מגיע" : a.eta < 5400 ? `${mins(a.eta)} דק׳` : fmtClock(t + a.eta), live: a.fresh, dest: a.v.dest };
     const n = schedNext(code, t);
-    if (c && c.visits) return n ? { line: n.line.id, color: n.line.color, eta: n.at - t, when: fmtClock(n.at), sched: true, dest: shortName(n.to) } : { none: true };
-    if (c && c.err) return n ? { line: n.line.id, color: n.line.color, eta: n.at - t, when: fmtClock(n.at), sched: true, dest: shortName(n.to) } : { off: true };
+    if (c && (c.visits || c.err)) return n ? { line: n.line.id, color: n.line.color, eta: n.at - t, when: fmtClock(n.at), sched: true, dest: shortName(n.to) } : c.err ? { off: true } : { none: true };
     return { loading: true };
   }
   const greeting = () => { const h = Math.floor(T() / 3600) % 24; return h < 5 ? "לילה טוב 🌙" : h < 12 ? "בוקר טוב ☀️" : h < 17 ? "צהריים טובים 🌤️" : h < 21 ? "ערב טוב 🌆" : "לילה טוב 🌙"; };
-  let homeIdx = 0;
+
+  // ---------- Places ----------
+  // Popular places: found by the name of a stop next to them.
+  const POPULAR = [
+    ["🛍️", "קניון קריון", /^קריון\/ד\. עכו/], ["🛍️", "קניון כפיר", /^קניון כפיר/], ["🚆", "רכבת חוצות המפרץ", /^ת\. רכבת חוצות המפרץ/],
+    ["🚆", "רכבת קרית מוצקין", /^ת\. רכבת קרית מוצקין/], ["🚌", "מרכזית המפרץ", /^ת\. מרכזית המפרץ/], ["🚌", "מרכזית הקריות", /^מרכזית הקריות/],
+    ["🛋️", "איקאה", /^איקאה/], ["🛍️", "גרנד קניון", /^גרנד קניון/], ["🏥", "קופת חולים העצמאות", /^קופת חולים\/העצמאות/], ["🛍️", "לב המפרץ", /^קניון לב המפרץ|^לב המפרץ/],
+  ].map(([icon, name, re]) => { const st = [...STOPS.values()].find(s => re.test(s.name)); return st && { icon, name, ll: st.ll }; }).filter(Boolean);
+  const PLACE_KINDS = { home: ["🏠", "הבית"], work: ["💼", "העבודה"], star: ["⭐", ""] };
+  function places() {
+    let p = store.get("places", null);
+    if (!p) { // first run of this version: my saved stops become places
+      p = store.get("favStops", []).filter(f => STOPS.has(String(f.code))).map(f => { const st = STOPS.get(String(f.code)); return { kind: f.kind, name: st.name, ll: st.ll }; });
+      store.set("places", p);
+    }
+    return p;
+  }
+  const samePlace = (a, b) => a && b && Math.abs(a.ll[0] - b.ll[0]) < 1e-4 && Math.abs(a.ll[1] - b.ll[1]) < 1e-4;
+  const placeOf = to => places().find(p => samePlace(p, to));
+  const placeLabel = p => (PLACE_KINDS[p.kind][1] || p.name);
+  function savePlace(to, kind) {
+    let p = places().filter(x => !samePlace(x, to));
+    if (kind) {
+      if (kind !== "star") p = p.filter(x => x.kind !== kind);
+      p.push({ kind, name: to.name, ll: to.ll });
+      p.sort((a, b) => "hws".indexOf(a.kind[0]) - "hws".indexOf(b.kind[0]));
+    }
+    store.set("places", p);
+  }
+  // Addresses: OpenStreetMap search, limited to the Haifa bay (asked only on purpose, never while typing).
+  async function findAddress(q) {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=he&limit=6&bounded=1&viewbox=34.975,32.875,35.175,32.745&q=${encodeURIComponent(q)}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status);
+    return (await res.json()).map(r => ({ name: r.display_name.split(",").slice(0, 2).join(",").trim(), ll: [+r.lat, +r.lon] }));
+  }
+
+  // ---------- Route finding (on the phone, from data.js + live arrivals) ----------
+  const NEAR_M = 900, CHANGE_M = 150;
+  let stopDirsIdx = null; // stop code -> [{dir, i, line}]
+  function stopDirs() {
+    if (stopDirsIdx) return stopDirsIdx;
+    stopDirsIdx = new Map();
+    for (const line of DATA.lines) for (const [k, dir] of Object.entries(line.dirs)) dir.stops.forEach((s, i) => {
+      const c = String(s[0]);
+      if (!stopDirsIdx.has(c)) stopDirsIdx.set(c, []);
+      stopDirsIdx.get(c).push({ dir, i, line, k });
+    });
+    return stopDirsIdx;
+  }
+  const nearCache = new Map(); // stop code -> stops within CHANGE_M (for changing buses)
+  function stopsNear(code) {
+    if (nearCache.has(code)) return nearCache.get(code);
+    const st = STOPS.get(code), out = [...STOPS.values()].filter(o => L.latLng(st.ll).distanceTo(o.ll) <= CHANGE_M);
+    nearCache.set(code, out);
+    return out;
+  }
+  // When can I board this line at stop i, if I'm there at "ready" (seconds of the day)? Live first.
+  function boardAt(line, dir, i, ready, now, t) {
+    const code = String(dir.stops[i][0]);
+    const live = (arrivalsAt(code, now) || []).filter(a => String(a.v.line) === String(dir.line_ref) && t + a.eta >= ready - 30);
+    if (live.length) return { at: t + live[0].eta, live: live[0].fresh, journey: live[0].v.trip, kind: "live" };
+    for (const dep of dir.departures) { const at = dep + dir.off[i]; if (at >= ready) return { at, kind: "sched", dep }; }
+    return null;
+  }
+  // Up to 3 ways from "from" to "to" ([lat, lon] each), sorted by arrival time; plus walking when sensible.
+  function findRoutes(from, to, now = Date.now()) {
+    const t = T(), out = [];
+    const direct = L.latLng(from).distanceTo(to);
+    const walkAll = walkS(direct);
+    const near = (ll) => [...STOPS.values()].map(st => ({ st, d: L.latLng(st.ll).distanceTo(ll) })).filter(x => x.d <= NEAR_M);
+    const O = new Map(near(from).map(x => [x.st.code, x.d])), D = new Map(near(to).map(x => [x.st.code, x.d]));
+    const idx = stopDirs();
+    // For every direction: the best stop to get on (near me) and to get off (near the destination).
+    const seen = new Set();
+    for (const [code, d1] of O) for (const { dir, i, line } of idx.get(code) || []) {
+      if (seen.has(dir)) continue;
+      // best boarding index on this dir: the least walking
+      let bi = -1, bw = Infinity;
+      dir.stops.forEach((s, k) => { const w = O.get(String(s[0])); if (w != null && w < bw && k < dir.stops.length - 1) { bw = w; bi = k; } });
+      seen.add(dir);
+      if (bi < 0) continue;
+      let bj = -1, bc = Infinity;
+      for (let k = bi + 1; k < dir.stops.length; k++) {
+        const w = D.get(String(dir.stops[k][0]));
+        if (w == null) continue;
+        const c = dir.off[k] - dir.off[bi] + walkS(w);
+        if (c < bc) { bc = c; bj = k; }
+      }
+      if (bj < 0) continue;
+      const w1 = walkS(bw), b = boardAt(line, dir, bi, t + w1, now, t);
+      if (!b) continue;
+      const w2 = walkS(D.get(String(dir.stops[bj][0])));
+      out.push({ legs: [{ line, dir, i: bi, j: bj, board: b }], walk1: w1, walk2: w2, leave: b.at - w1, arrive: b.at + dir.off[bj] - dir.off[bi] + w2 });
+    }
+    // One change, when there is no good direct way.
+    const bestDirect = out.reduce((m, o) => Math.min(m, o.arrive), Infinity);
+    if (!out.length || bestDirect - t > 40 * 60) {
+      // directions that reach the destination: dir -> best (j, walk) for each possible boarding index
+      const endDirs = new Map();
+      for (const [code] of D) for (const { dir } of idx.get(code) || []) endDirs.set(dir, true);
+      const tried = new Set();
+      for (const [code, d1] of O) for (const { dir: A, i, line: la } of idx.get(code) || []) {
+        const key = A.line_ref + "|" + i;
+        if (tried.has(key)) continue;
+        tried.add(key);
+        const w1 = walkS(d1), b = boardAt(la, A, i, t + w1, now, t);
+        if (!b) continue;
+        for (let k = i + 1; k < A.stops.length; k++) {
+          const kc = String(A.stops[k][0]), offA = b.at + A.off[k] - A.off[i];
+          for (const nb of stopsNear(kc)) for (const { dir: B, i: bi, line: lb } of idx.get(nb.code) || []) {
+            if (lb === la || !endDirs.has(B)) continue;
+            let bj = -1, bc = Infinity;
+            for (let m = bi + 1; m < B.stops.length; m++) {
+              const w = D.get(String(B.stops[m][0]));
+              if (w == null) continue;
+              const c = B.off[m] - B.off[bi] + walkS(w);
+              if (c < bc) { bc = c; bj = m; }
+            }
+            if (bj < 0) continue;
+            const wt = walkS(L.latLng(STOPS.get(kc).ll).distanceTo(nb.ll));
+            const b2 = boardAt(lb, B, bi, offA + wt + 60, now, t);
+            if (!b2) continue;
+            const w2 = walkS(D.get(String(B.stops[bj][0])));
+            out.push({ legs: [{ line: la, dir: A, i, j: k, board: b }, { line: lb, dir: B, i: bi, j: bj, board: b2 }], walk1: w1, walkT: wt, walk2: w2, leave: b.at - w1, arrive: b2.at + B.off[bj] - B.off[bi] + w2 });
+          }
+        }
+      }
+    }
+    // Keep the best per line combination, then the 3 earliest arrivals.
+    const best = new Map();
+    for (const o of out) {
+      if (o.leave < t - 60) continue;
+      const k = o.legs.length > 1 ? "change>" + o.legs[1].line.id : o.legs.map(l => l.line.id).join(">"); // one way per bus I change to
+      const p = best.get(k);
+      if (!p || o.arrive < p.arrive || (o.arrive === p.arrive && o.walk1 + o.walk2 < p.walk1 + p.walk2)) best.set(k, o);
+    }
+    let list = [...best.values()].sort((a, b) => a.arrive - b.arrive || a.legs.length - b.legs.length);
+    // a change that arrives only a little earlier than a direct bus isn't worth it
+    list = list.filter(o => o.legs.length === 1 || !list.some(d => d.legs.length === 1 && d.arrive - o.arrive < 10 * 60));
+    if (list.length) list = list.filter(o => o.arrive <= list[0].arrive + 30 * 60).slice(0, 3); // not much later than the best
+    const walk = { walk: true, walk1: walkAll, leave: t, arrive: t + walkAll, legs: [] };
+    if (direct < 500 || (walkAll < 35 * 60 && (!list.length || walk.arrive <= list[0].arrive + 5 * 60))) list.unshift(walk);
+    else if (!list.length && walkAll < 90 * 60) list.push(walk);
+    return list.slice(0, 3);
+  }
+  const optKey = o => o.walk ? "walk" : o.legs.map(l => `${l.line.id}@${l.dir.stops[l.i][0]}`).join(">");
+  const stopName = (l, k) => l.dir.stops[k][1];
+  function leaveText(o, t) {
+    const s = o.leave - t;
+    return s <= 30 ? "צאו עכשיו" : s < 5400 ? `צאו בעוד ${mins(s)} דק׳` : `צאו ב-${fmtClock(o.leave)}`;
+  }
+
+  // ---------- Screen 1: "לאן?" ----------
   function buildHome(v) {
-    if (nav.length > 1) viewHead("חיפוש", "");
+    const pick = v.pickFrom; // choosing where I start from (no location)
+    if (nav.length > 1) viewHead(pick ? "מאיפה יוצאים?" : "לאן נוסעים?", "");
     else {
       const h = document.createElement("div");
       h.className = "hm-hello";
-      h.textContent = greeting();
+      h.innerHTML = `${greeting()}<small>לאן נוסעים?</small>`;
       heroBox.appendChild(h);
     }
-    const cards = homeCards();
-    const row = document.createElement("div");
-    row.className = "hc-row";
-    row.innerHTML = cards.map((x, k) => {
-      const st = STOPS.get(x.code), fav = x.fav;
-      const tag = fav ? `${FAV_KINDS[fav.kind][0]} ${esc(favLabel(fav))}` : `📍 ${fmtDist(x.d)} · ${walkMin(x.d)} דק׳ הליכה`;
-      return `<button class="hc" data-code="${x.code}" data-k="${k}"><span class="hc-tag">${tag}</span>
-        <b class="hc-name">${esc(st.name)}</b><span class="hc-side">${esc(stopSide(st))}</span><span class="hc-next"></span></button>`;
-    }).join("") + (nearLL ? "" : `<button class="hc hc-near" data-near><span class="hc-big">📍</span><b class="hc-name">מה קרוב אליי?</b><span class="hc-side">התחנות הכי קרובות, ומה מגיע אליהן</span></button>`);
-    heroBox.appendChild(row);
-    if (cards.length + (nearLL ? 0 : 1) > 1) {
-      const dots = document.createElement("div");
-      dots.className = "hc-dots";
-      dots.innerHTML = Array.from({ length: cards.length + (nearLL ? 0 : 1) }, () => "<i></i>").join("");
-      heroBox.appendChild(dots);
-    }
-    row.addEventListener("touchstart", e => e.stopPropagation(), { passive: true });
-    row.addEventListener("click", e => {
-      if (e.target.closest("[data-near]")) { findNear(false); return; }
-      const b = e.target.closest("[data-code]");
-      if (!b) return;
-      if (+b.dataset.k !== homeIdx) { b.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }); return; }
-      openStop(b.dataset.code);
-    });
-    // The card in the middle drives the map.
-    let st0 = null;
-    const onScroll = () => {
-      const r = row.getBoundingClientRect(), mid = r.left + r.width / 2;
-      let best = 0, bd = Infinity;
-      [...row.children].forEach((c, k) => { const cr = c.getBoundingClientRect(), d = Math.abs(cr.left + cr.width / 2 - mid); if (d < bd) { bd = d; best = k; } });
-      if (best === homeIdx && st0 !== null) return;
-      st0 = 1;
-      homeIdx = best;
-      [...row.children].forEach((c, k) => c.classList.toggle("is-on", k === best));
-      heroBox.querySelectorAll(".hc-dots i").forEach((d, k) => d.classList.toggle("is-on", k === best));
-      try { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(3); } catch (e) {}
-      extraSig = "";
-      renderExtra(Date.now());
-      fitVisible(true, true);
-    };
-    let sT = null;
-    row.addEventListener("scroll", () => { clearTimeout(sT); sT = setTimeout(onScroll, 90); }, { passive: true });
-    homeIdx = Math.min(homeIdx, Math.max(0, row.children.length - 1));
-    requestAnimationFrame(() => {
-      const c = row.children[homeIdx];
-      if (c) row.scrollLeft += c.getBoundingClientRect().left + c.offsetWidth / 2 - (row.getBoundingClientRect().left + row.clientWidth / 2);
-      st0 = null; onScroll();
-    });
-
-    // One search box: stops and lines.
     const box = document.createElement("div");
     box.className = "home";
-    box.innerHTML = `<input class="hm-search" type="search" enterkeyhint="search" autocomplete="off" placeholder="🔍 תחנה, רחוב, מספר תחנה או קו" aria-label="חיפוש תחנה או קו">
-      <div class="hm-chips"><button data-wheel>🎡 בחירת קו</button><button data-map>${PIN_SVG}בחירה על המפה</button>${nearLL ? `<button data-near>📍 לרענן מיקום</button>` : ""}</div>`;
+    box.innerHTML = `<form class="hm-form"><input class="hm-search" type="search" enterkeyhint="search" autocomplete="off" placeholder="${pick ? "כתובת, מקום או תחנה" : "🔍 מקום, כתובת או תחנה"}" aria-label="לאן נוסעים"></form>`;
     heroBox.appendChild(box);
     const input = box.querySelector(".hm-search");
-    const list = document.createElement("ul");
-    list.className = "pk-list st-list";
+    const choose = to => {
+      if (pick) { const r = nav[nav.length - 2]; r.from = to; back(); return; }
+      go({ v: "route", to });
+    };
+    // Below the search: my places, popular places, "I'm at a stop".
+    const list = document.createElement("div");
+    list.className = "hm-body";
     body.appendChild(list);
+    let found = [], addr = null;
     const draw = () => {
       const q = input.value.trim();
-      list.hidden = !q && !store.get("recentStops", []).length;
       if (!q) {
-        const rec = store.get("recentStops", []).filter(c => !cards.some(x => x.code === String(c))).map(c => STOPS.get(String(c))).filter(Boolean);
-        list.innerHTML = rec.length ? `<li class="st-sec">אחרונות</li>${rec.map(stopItem).join("")}` : "";
+        const p = places();
+        list.innerHTML = (pick ? `<button class="hm-me" data-me>📍 מהמיקום שלי</button>` : "")
+          + (p.length ? `<div class="hm-sec">המקומות שלי</div><div class="pl-row">${p.map((x, k) => `<button class="pl" data-place="${k}"><span class="pl-ic">${PLACE_KINDS[x.kind][0]}</span><b>${esc(placeLabel(x))}</b><small class="pl-next">${x.kind !== "star" ? esc(x.name) : ""}</small></button>`).join("")}</div>` : "")
+          + `<div class="hm-sec">מקומות פופולריים</div><div class="pop">${POPULAR.map((x, k) => `<button data-pop="${k}"><span>${x.icon}</span>${esc(x.name)}</button>`).join("")}</div>`
+          + (pick ? "" : `<div class="hm-sec">כבר בתחנה?</div><button class="at-stop" data-atstop><span class="as-ic">🚏</span><span class="as-tx"><b>מה מגיע לתחנה הקרובה</b><small class="as-next">${nearLL ? "" : "לחצו כדי למצוא את התחנה הכי קרובה"}</small></span></button>`);
         return;
       }
-      const lines = DATA.lines.filter(l => l.id === q || (/^\d/.test(q) && l.id.startsWith(q)));
-      const score = st => st.code === q ? 0 : st.code.startsWith(q) ? 1 : st.name.startsWith(q) ? 2 : 3;
-      const items = [...STOPS.values()].filter(st => st.name.includes(q) || st.code.startsWith(q) || (st.city || "").includes(q))
-        .sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name, "he")).slice(0, 40);
-      list.innerHTML = lines.map(l => `<li data-line="${l.id}"><span class="ln-badge" style="--c:${l.color}">${l.id}</span><span class="pk-tx"><b>קו ${l.id}</b><small>${esc(ends(l))}</small></span></li>`).join("")
-        + (lines.length && items.length ? `<li class="st-sec">תחנות</li>` : "")
-        + items.map(stopItem).join("")
-        || `<li class="pk-empty">לא מצאנו. אפשר לנסות שם רחוב, מספר תחנה (כתוב על השלט) או מספר קו.</li>`;
+      const ql = q.replace(/["'׳״]/g, "");
+      const pops = POPULAR.filter(x => x.name.includes(ql));
+      const pl = places().filter(x => x.name.includes(ql) || placeLabel(x).includes(ql));
+      const score = st => st.code === q ? 0 : st.name.startsWith(q) ? 1 : 2;
+      const sts = [...STOPS.values()].filter(st => st.name.includes(q) || st.code.startsWith(q)).sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name, "he")).slice(0, 12);
+      found = [...pl.map(x => ({ icon: PLACE_KINDS[x.kind][0], name: x.name, label: placeLabel(x), ll: x.ll })), ...pops.map(x => ({ icon: x.icon, name: x.name, ll: x.ll })),
+        ...sts.map(st => ({ icon: "🚏", name: st.name, sub: `${st.city ? st.city + " · " : ""}תחנה ${st.code}`, ll: st.ll }))];
+      list.innerHTML = `<ul class="pk-list st-list">${found.map((x, k) => `<li data-found="${k}"><span class="f-ic">${x.icon}</span><span class="pk-tx"><b>${esc(x.label || x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span></li>`).join("")}
+        <li data-addr class="f-addr"><span class="f-ic">🔎</span><span class="pk-tx"><b>חיפוש הכתובת "${esc(q)}"</b><small>רחוב ומספר, למשל "העצמאות 40 קרית אתא"</small></span></li></ul><div class="addr-res"></div>`;
     };
+    const searchAddr = async () => {
+      const q = input.value.trim();
+      if (!q) return;
+      const out = list.querySelector(".addr-res") || list;
+      out.innerHTML = `<div class="hm-sec"><span class="spin"></span> מחפשים…</div>`;
+      try {
+        addr = await findAddress(/קרי|חיפה|נשר|ביאליק|מוצקין|ים/.test(q) ? q : q + " קרית אתא");
+        out.innerHTML = addr.length ? `<div class="hm-sec">כתובות</div><ul class="pk-list st-list">${addr.map((x, k) => `<li data-ad="${k}"><span class="f-ic">📍</span><span class="pk-tx"><b>${esc(x.name)}</b></span></li>`).join("")}</ul>`
+          : `<div class="hm-sec">לא מצאנו את הכתובת הזו. אפשר לנסות בלי מספר בית, או לבחור תחנה קרובה.</div>`;
+      } catch (e) { out.innerHTML = `<div class="hm-sec">אין חיבור לחיפוש כתובות כרגע</div>`; }
+    };
+    box.querySelector("form").addEventListener("submit", e => { e.preventDefault(); input.blur(); searchAddr(); });
     input.addEventListener("input", draw);
     input.addEventListener("focus", () => { if (!isSide() && snap < 3) { snap = 3; applySheet(); } });
     list.addEventListener("click", e => {
-      const l = e.target.closest("li[data-line]");
-      if (l) { go({ v: "lines", start: l.dataset.line }); return; }
-      const li = e.target.closest("li[data-code]");
-      if (li) openStop(li.dataset.code);
-    });
-    box.addEventListener("click", e => {
-      if (e.target.closest("[data-wheel]")) { go({ v: "lines" }); return; }
-      if (e.target.closest("[data-near]")) { findNear(false); return; }
-      if (!e.target.closest("[data-map]")) return;
-      state.pickMap = !state.pickMap;
-      buildStopsLayer();
-      const b = box.querySelector("[data-map]");
-      b.classList.toggle("is-on", state.pickMap);
-      if (state.pickMap) {
-        input.blur();
-        if (!isSide()) { snap = 1; applySheet(); }
-        toast("לחצו על תחנה במפה כדי לראות מה מגיע אליה");
-        setTimeout(() => fitVisible(false, true), 300);
-      }
+      const el = e.target.closest("[data-place],[data-pop],[data-found],[data-ad],[data-addr],[data-atstop],[data-me]");
+      if (!el) return;
+      const d = el.dataset;
+      if (d.place != null) { const p = places()[+d.place]; choose({ name: placeLabel(p), ll: p.ll }); }
+      else if (d.pop != null) choose({ name: POPULAR[+d.pop].name, ll: POPULAR[+d.pop].ll });
+      else if (d.found != null) { const f = found[+d.found]; choose({ name: f.label || f.name, ll: f.ll }); }
+      else if (d.ad != null) choose(addr[+d.ad]);
+      else if (d.addr != null) searchAddr();
+      else if (d.me != null) { const r = nav[nav.length - 2]; r.from = null; back(); }
+      else if (d.atstop != null) locateMe(false).then(ll => { if (ll) { const n = nearStops(1)[0]; if (n) openStop(n.st.code); } });
     });
     draw();
-    // Where am I: ask on tap; when already allowed, refresh quietly.
-    function findNear(quiet) {
-      box.classList.add("is-busy"); row.classList.add("is-busy");
-      locateMe(quiet).then(ll => {
-        if (cur() !== v) return;
-        box.classList.remove("is-busy"); row.classList.remove("is-busy");
-        if (!ll) return;
-        homeIdx = favs().length; // the nearest stop
-        buildSheet(); renderSlow(); pollBoard(true);
-      });
-    }
-    if (!nearLL || Date.now() - nearAt > 120000) {
-      try { navigator.permissions.query({ name: "geolocation" }).then(p => { if (p.state === "granted" && cur() === v) findNear(true); }).catch(() => {}); } catch (e) {}
-    }
+    if (!pick && !nearLL) try { navigator.permissions.query({ name: "geolocation" }).then(p => { if (p.state === "granted" && cur() === v) locateMe(true).then(() => { if (cur() === v) { extraSig = ""; buildStopsLayer(); renderSlow(); pollBoard(true); fitVisible(true, true); } }); }).catch(() => {}); } catch (e) {}
   }
   function renderHome(now) {
-    const t = T();
-    heroBox.querySelectorAll(".hc[data-code]").forEach(b => {
-      const n = nextShort(b.dataset.code, now, t);
-      setHtml(b.querySelector(".hc-next"), n.loading ? `<span class="spin"></span>` : n.off ? `<span class="hc-off">אין חיבור כרגע</span>`
-        : n.none ? `<span class="hc-off">אין עוד אוטובוסים היום 😴</span>`
-        : `<b class="hc-line" style="--c:${n.color}">${esc(n.line)}</b><span class="hc-when${n.sched ? " is-sched" : ""}">${n.sched ? "ב-" : n.eta >= 60 && n.eta < 5400 ? "בעוד " : ""}<b class="bh-num" data-k="${esc(n.when)}">${esc(n.when)}</b></span>${n.live ? `<i class="live-dot"></i>` : ""}`);
+    const t = T(), el = body.querySelector(".as-next");
+    if (el && nearLL) {
+      const n = nearStops(1)[0];
+      if (n) {
+        const x = nextShort(n.st.code, now, t);
+        setHtml(el, `${esc(n.st.name)} · ${fmtDist(n.d)}` + (x.line ? ` · <b class="ln-chip" style="--c:${x.color}">${esc(x.line)}</b> ${x.sched ? "ב-" : x.eta >= 60 && x.eta < 5400 ? "בעוד " : ""}${esc(x.when)}` : ""));
+      }
+    }
+    // "leave in" for my places (from where I am)
+    if (nearLL) body.querySelectorAll(".pl").forEach(b => {
+      const p = places()[+b.dataset.place];
+      if (!p) return;
+      const o = findRoutes(nearLL, p.ll, now)[0];
+      setHtml(b.querySelector(".pl-next"), !o ? "אין דרך טובה עכשיו" : o.walk ? `🚶 ${mins(o.walk1)} דק׳ הליכה` : `${leaveText(o, t)} · קו ${esc(o.legs[0].line.id)}`);
     });
   }
-  // Map bubbles for the cards on the first screen: next bus + an arrow for the way buses leave.
-  function homeBubbles(now) {
-    const t = T(), out = [];
-    heroBox.querySelectorAll(".hc[data-code]").forEach((b, k) => {
-      const st = STOPS.get(b.dataset.code), n = nextShort(st.code, now, t), deg = stopBearing(st);
-      out.push({ st, on: k === homeIdx, deg, n, k });
+  function renderHomeMap() {
+    const sig = JSON.stringify(["home", nearLL, places().length]);
+    if (sig === extraSig) return;
+    extraSig = sig;
+    extraLayer.clearLayers();
+    if (nearLL) L.marker(nearLL, { interactive: false, keyboard: false, zIndexOffset: 500,
+      icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="me-dot"></div>` }) }).addTo(extraLayer);
+    for (const p of places()) L.marker(p.ll, { keyboard: false, zIndexOffset: 450,
+      icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="pl-pin"><span>${PLACE_KINDS[p.kind][0]}</span>${esc(placeLabel(p))}</div>` })
+    }).on("click", () => go({ v: "route", to: { name: placeLabel(p), ll: p.ll } })).addTo(extraLayer);
+  }
+
+  // ---------- Screen 2: "איך מגיעים" ----------
+  function routeFrom(v) { return v.from ? v.from.ll : nearLL; }
+  function buildRoute(v) {
+    const pl = placeOf(v.to);
+    const head = viewHead(`אל ${esc(v.to.name)}`, `מ: <button class="link-btn" data-from>${v.from ? esc(v.from.name) : "📍 המיקום שלי"}</button>`,
+      `<button class="vh-ib ln-star${pl ? " is-on" : ""}" data-save aria-label="שמירה במקומות שלי">${pl ? "★" : "☆"}</button>`);
+    head.querySelector("[data-from]").addEventListener("click", () => go({ v: "home", pickFrom: true }));
+    const pick = document.createElement("div");
+    pick.className = "fav-pick";
+    pick.hidden = true;
+    pick.innerHTML = `<span>לשמור בשם:</span><button data-kind="home">🏠 הבית</button><button data-kind="work">💼 העבודה</button><button data-kind="star">⭐ מקום שמור</button>`;
+    heroBox.appendChild(pick);
+    head.querySelector("[data-save]").addEventListener("click", () => {
+      if (placeOf(v.to)) { savePlace(v.to, null); toast("הוסר מהמקומות שלי"); buildSheet(); return; }
+      pick.hidden = !pick.hidden; requestAnimationFrame(() => applySheet());
     });
-    return out;
+    pick.addEventListener("click", e => {
+      const b = e.target.closest("[data-kind]");
+      if (!b) return;
+      savePlace(v.to, b.dataset.kind);
+      toast("נשמר · יופיע במסך הראשון עם \"צאו בעוד…\"");
+      buildSheet();
+    });
+    body.innerHTML = `<div class="wy-list"></div>`;
+    on(body, "click", e => {
+      if (e.target.closest("[data-go]")) { e.stopPropagation(); const o = (v.opts || []).find(x => optKey(x) === v.sel); if (o) go({ v: "go", to: v.to, from: v.from, key: v.sel, step: 0 }); return; }
+      if (e.target.closest("[data-locate]")) { locateMe(false).then(ll => { if (ll && cur() === v) { buildSheet(); renderSlow(); pollBoard(true); } }); return; }
+      if (e.target.closest("[data-pickfrom]")) { go({ v: "home", pickFrom: true }); return; }
+      const c = e.target.closest("[data-opt]");
+      if (c) { v.sel = c.dataset.opt; v.drawn = ""; renderSlow(); fitVisible(true, true); }
+    });
+    if (!routeFrom(v)) locateMe(true).then(ll => { if (ll && cur() === v) { renderSlow(); pollBoard(true); fitVisible(true, true); } });
+  }
+  function legHtml(o) {
+    if (o.walk) return `<span class="lg-w">🚶 ${mins(o.walk1)} דק׳ הליכה</span>`;
+    const parts = [`<span class="lg-w">🚶 ${mins(o.walk1)}</span>`];
+    o.legs.forEach((l, k) => {
+      if (k) parts.push(`<span class="lg-w">🚶 ${mins(o.walkT || 60)}</span>`);
+      parts.push(`<span class="lg-b" style="--c:${l.line.color}">${BUS_SVG}${esc(l.line.id)}</span>`);
+    });
+    parts.push(`<span class="lg-w">🚶 ${mins(o.walk2)}</span>`);
+    return parts.join(`<i class="lg-sep">‹</i>`);
+  }
+  function renderRoute(v, now) {
+    const t = T(), from = routeFrom(v), el = body.querySelector(".wy-list"), goBtn = { };
+    if (!from) {
+      setHtml(el, `<div class="bh is-empty"><b>📍 מאיפה יוצאים?</b><span>כדי למצוא את הדרך צריך לדעת איפה אתם</span>
+        <button class="btn" data-locate>להשתמש במיקום שלי</button><button class="link-btn" data-pickfrom>או לבחור נקודת יציאה</button></div>`);
+      goBtn.hidden = true; return;
+    }
+    const opts = v.opts = findRoutes(from, v.to.ll, now);
+    if (!opts.length) {
+      setHtml(el, `<div class="bh is-empty"><b>😕 לא מצאנו אוטובוס טוב עכשיו</b><span>אולי אין יותר נסיעות היום, או שהיעד רחוק מהקווים שאנחנו מכירים.</span></div>`);
+      goBtn.hidden = true; v.sel = null; return;
+    }
+    if (!v.sel || !opts.some(o => optKey(o) === v.sel)) v.sel = optKey(opts[0]);
+    setHtml(el, opts.map(o => {
+      const k = optKey(o), l = o.legs[0];
+      const live = l && l.board.kind === "live";
+      return `<button class="wy${k === v.sel ? " is-on" : ""}" data-opt="${esc(k)}">
+        <span class="wy-top"><b class="wy-leave">${o.walk ? "ללכת ברגל" : leaveText(o, t)}</b><span class="wy-arr">מגיעים ב-<b>${fmtClock(o.arrive)}</b></span></span>
+        <span class="wy-legs">${legHtml(o)}</span>
+        ${k === v.sel ? `<span class="btn wy-go" data-go>🚀 יוצאים לדרך</span>` : ""}
+        ${l ? `<span class="wy-sub">עולים ב<b>${esc(stopName(l, l.i))}</b> · ${live ? `<i class="live-dot"></i> האוטובוס מגיע בעוד ${mins(l.board.at - t)} דק׳` : `לפי לוח הזמנים ב-${fmtClock(l.board.at)}`}${o.legs[1] ? ` · מחליפים ב${esc(stopName(l, l.j))}` : ""}</span>` : ""}
+      </button>`;
+    }).join(""));
+    goBtn.hidden = false;
+    drawRouteMap(v, opts.find(o => optKey(o) === v.sel), from);
+  }
+  // The chosen way on the map: walking dotted, the bus in the line's color, live buses on it.
+  function drawRouteMap(v, o, from) {
+    const sig = JSON.stringify([v.v, v.sel, from, v.to.ll]);
+    if (v.drawn === sig) return;
+    v.drawn = sig;
+    extraSig = "";
+    extraLayer.clearLayers();
+    const walkLine = (a, b) => L.polyline([a, b], { color: "#64748b", weight: 4, dashArray: "1 8", lineCap: "round", interactive: false }).addTo(extraLayer);
+    const pin = (ll, html, cls) => L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 700, icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="${cls}">${html}</div>` }) }).addTo(extraLayer);
+    pin(from, "", "me-dot wy-me");
+    pin(v.to.ll, `🏁 ${esc(v.to.name)}`, "wy-to");
+    if (!o) return;
+    if (o.walk) { walkLine(from, v.to.ll); return; }
+    let prev = from;
+    o.legs.forEach((l, k) => {
+      const a = stopLL(l.dir.stops[l.i]), b = stopLL(l.dir.stops[l.j]);
+      walkLine(prev, a);
+      L.polyline(sliceRoute(l.dir, l.dir.stopD[l.i], l.dir.stopD[l.j]), { color: l.line.color, weight: 7, opacity: .9, interactive: false }).addTo(extraLayer);
+      pin(a, `<b style="--c:${l.line.color}">${esc(l.line.id)}</b>${k ? "החלפה" : "עולים"}`, "wy-stop");
+      pin(b, "יורדים", "wy-stop wy-off");
+      prev = b;
+    });
+    walkLine(prev, v.to.ll);
+  }
+  // Live buses for the chosen way (the first bus to board).
+  function routeBuses(v, now) {
+    const o = (v.opts || []).find(x => optKey(x) === v.sel), l = o && o.legs[0];
+    busLayer.clearLayers();
+    if (!l) return;
+    const code = String(l.dir.stops[l.i][0]);
+    for (const a of (arrivalsAt(code, now) || []).filter(a => String(a.v.line) === String(l.dir.line_ref) && a.v.lat != null && a.age != null && a.age < GPS_STALE).slice(0, 2))
+      L.marker([a.v.lat, a.v.lon], { pane: "buses", keyboard: false, interactive: false,
+        icon: L.divIcon({ className: "", iconSize: [54, 30], iconAnchor: [27, 15], html: `<div class="xb${a.fresh ? "" : " old"}" style="--c:${l.line.color}">${BUS_SVG}<b>${esc(a.v.line_name)}</b></div>` }) }).addTo(busLayer);
+  }
+  const busLayer = L.layerGroup().addTo(map);
+
+  // ---------- Screen 3: "בדרך" ----------
+  function buildGo(v) {
+    const head = viewHead(`בדרך אל ${esc(v.to.name)}`, "", `<button class="vh-ib" data-end aria-label="סיום">✕</button>`);
+    head.querySelector("[data-end]").addEventListener("click", () => go({ v: "home" }, "reset"));
+    body.innerHTML = `<div class="gs"></div>`;
+    on(body, "click", e => {
+      if (e.target.closest("[data-next]")) { v.step = Math.min((v.plan || []).length - 1, (v.step || 0) + 1); v.manual = true; renderSlow(); }
+      const s = e.target.closest("[data-save]");
+      if (s) { savePlace(v.to, s.dataset.save); toast("נשמר במקומות שלי ⭐"); s.parentElement.remove(); }
+    });
+    try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) {}
+  }
+  function goPlan(v, now) {
+    // Recompute the way from where I am now, but stick to the chosen lines.
+    if (!v.opt) {
+      const from = v.from ? v.from.ll : nearLL;
+      if (!from) return null;
+      v.opt = findRoutes(from, v.to.ll, now).find(o => optKey(o) === v.key) || findRoutes(from, v.to.ll, now)[0];
+      if (!v.opt) return null;
+      const o = v.opt, steps = [];
+      if (o.walk) steps.push({ kind: "walk", to: v.to.ll, name: v.to.name });
+      else o.legs.forEach((l, k) => {
+        steps.push({ kind: "walk", to: stopLL(l.dir.stops[l.i]), name: stopName(l, l.i), leg: l, first: k === 0 });
+        steps.push({ kind: "wait", leg: l });
+        steps.push({ kind: "ride", leg: l });
+      });
+      if (!o.walk) steps.push({ kind: "walk", to: v.to.ll, name: v.to.name, last: true });
+      steps.push({ kind: "done" });
+      v.plan = steps;
+      v.step = 0;
+    }
+    return v.plan;
+  }
+  function renderGo(v, now) {
+    const t = T(), el = body.querySelector(".gs"), steps = goPlan(v, now);
+    if (!steps) { setHtml(el, `<div class="bh is-empty"><span class="spin"></span><span>מחשבים את הדרך…</span></div>`); return; }
+    const me = state.gpsPos || nearLL;
+    // Move forward by itself where we can tell.
+    let s = steps[v.step];
+    if (me && s.kind === "walk" && L.latLng(me).distanceTo(s.to) < (s.last || !s.leg ? 60 : 40)) v.step++;
+    s = steps[v.step];
+    if (s.kind === "wait" && me) { // on the bus once I'm moving along it, past the stop
+      const d = project(s.leg.dir, me[0], me[1]), sd = s.leg.dir.stopD[s.leg.i];
+      if (d > sd + 120 && distToRoute(s.leg.dir, me) < 60) v.step++;
+    }
+    s = steps[v.step];
+    if (s.kind === "ride" && me) {
+      const d = project(s.leg.dir, me[0], me[1]);
+      if (d >= s.leg.dir.stopD[s.leg.j] + 40) v.step++;
+    }
+    s = steps[v.step];
+    const lineChip = l => `<b class="ln-chip big" style="--c:${l.line.color}">${esc(l.line.id)}</b>`;
+    let big = "", sub = "";
+    if (s.kind === "walk") {
+      const dm = me ? L.latLng(me).distanceTo(s.to) : null;
+      big = s.leg ? `🚶 הולכים לתחנה <b>${esc(s.name)}</b>` : `🚶 הולכים אל <b>${esc(s.name)}</b>`;
+      if (s.leg) {
+        const b = boardAt(s.leg.line, s.leg.dir, s.leg.i, t + (dm != null ? walkS(dm) : 0), now, t);
+        const spare = b ? b.at - t - (dm != null ? walkS(dm) : 0) : null;
+        sub = `${dm != null ? `${fmtDist(dm)} · ${walkMin(dm)} דק׳ הליכה<br>` : ""}${b ? `קו ${lineChip(s.leg)} מגיע לתחנה ${b.kind === "live" ? `בעוד <b>${mins(b.at - t)} דק׳</b>` : `ב-${fmtClock(b.at)}`}` : ""}`
+          + (spare != null ? `<div class="gs-tip ${spare < 90 ? "is-hot" : ""}">${spare < 90 ? "⏰ כדאי לזרז את הצעד!" : `יש לכם עוד ${mins(spare)} דק׳ לפני שצריך לצאת`}</div>` : "");
+        if (spare != null && spare < 60 && !v.warned) { v.warned = true; notify("⏰ הגיע הזמן לצאת", `קו ${s.leg.line.id} מגיע ל${s.name} בקרוב`, true); }
+      } else sub = dm != null ? `עוד ${fmtDist(dm)} · ${walkMin(dm)} דק׳` : "";
+    } else if (s.kind === "wait") {
+      const b = boardAt(s.leg.line, s.leg.dir, s.leg.i, t - 30, now, t);
+      big = `🚏 מחכים לקו ${lineChip(s.leg)}`;
+      sub = b ? (b.at - t < 60 ? `<b class="gs-now">מגיע עכשיו!</b>` : `מגיע בעוד <b class="gs-num">${mins(b.at - t)}</b> דק׳ ${b.kind === "live" ? `<i class="live-dot"></i>` : "(לפי לוח הזמנים)"}`) : "לא מצאנו את האוטובוס הבא";
+      sub += `<br>בתחנה <b>${esc(stopName(s.leg, s.leg.i))}</b> · לכיוון ${esc(shortName(s.leg.dir.to))}`;
+    } else if (s.kind === "ride") {
+      const l = s.leg, d = me ? project(l.dir, me[0], me[1]) : null;
+      let at = l.i;
+      if (d != null) for (let k = l.i; k <= l.j; k++) if (l.dir.stopD[k] <= d + 20) at = k;
+      const left = l.j - at;
+      big = `🚌 נוסעים בקו ${lineChip(l)}`;
+      sub = left <= 1 ? `<b class="gs-now">🔔 יורדים בתחנה הבאה: ${esc(stopName(l, l.j))}</b>` : `עוד <b class="gs-num">${left}</b> תחנות · יורדים ב<b>${esc(stopName(l, l.j))}</b>`;
+      if (left <= 1 && !v["rang" + l.j]) { v["rang" + l.j] = true; notify("🔔 יורדים בתחנה הבאה", stopName(l, l.j), true); }
+      if (d != null) sub += `<div class="trk" style="--c:${l.line.color};--p:${Math.max(0, Math.min(1, (d - l.dir.stopD[l.i]) / ((l.dir.stopD[l.j] - l.dir.stopD[l.i]) || 1))).toFixed(3)}"><div class="trk-bar"><div class="trk-line"><i></i></div><span class="trk-bus">${BUS_SVG}</span></div></div>`;
+    } else {
+      big = `🎉 הגעתם!`;
+      sub = placeOf(v.to) ? "נסיעה טובה 🙂" : `<div class="gs-save">לשמור את ${esc(v.to.name)} במקומות שלי?<span><button class="chip-btn" data-save="home">🏠 הבית</button><button class="chip-btn" data-save="work">💼 העבודה</button><button class="chip-btn" data-save="star">⭐ לשמור</button></span></div>`;
+    }
+    const list = steps.slice(0, -1).map((x, k) => `<li class="${k < v.step ? "done" : k === v.step ? "is-on" : ""}">${x.kind === "walk" ? `🚶 הליכה אל ${esc(x.name)}` : x.kind === "wait" ? `🚏 מחכים לקו ${esc(x.leg.line.id)}` : `🚌 קו ${esc(x.leg.line.id)} עד ${esc(stopName(x.leg, x.leg.j))}`}</li>`).join("");
+    setHtml(el, `<div class="gs-big">${big}</div><div class="gs-sub">${sub}</div>${s.kind === "done" ? "" : `<button class="chip-btn gs-next" data-next>${s.kind === "walk" && s.leg ? "אני בתחנה ▸" : s.kind === "wait" ? "עליתי לאוטובוס ▸" : s.kind === "ride" ? "ירדתי ▸" : "הגעתי ▸"}</button>`}<ol class="gs-steps">${list}</ol>`);
+    drawRouteMap({ v: "go", sel: v.key, to: v.to, drawn: v.drawn }, v.opt, v.from ? v.from.ll : nearLL || v.to.ll);
+    v.drawn = JSON.stringify(["go", v.key, v.from ? v.from.ll : nearLL || v.to.ll, v.to.ll]);
+    // live bus for the current leg
+    const leg = s.leg;
+    busLayer.clearLayers();
+    if (leg) for (const a of (arrivalsAt(String(leg.dir.stops[leg.i][0]), now) || []).filter(a => String(a.v.line) === String(leg.dir.line_ref) && a.v.lat != null && a.age != null && a.age < GPS_STALE).slice(0, 1))
+      L.marker([a.v.lat, a.v.lon], { pane: "buses", keyboard: false, interactive: false,
+        icon: L.divIcon({ className: "", iconSize: [54, 30], iconAnchor: [27, 15], html: `<div class="xb" style="--c:${leg.line.color}">${BUS_SVG}<b>${esc(a.v.line_name)}</b></div>` }) }).addTo(busLayer);
+  }
+  function distToRoute(dir, ll) {
+    const p = pointAt(dir, project(dir, ll[0], ll[1])).ll;
+    return L.latLng(p).distanceTo(ll);
   }
 
   // Stop: one big answer (the next bus), a 30-minute "radar", then everything else that arrives here.
   function buildStop(v) {
     const st = STOPS.get(v.code);
     if (!st) { setTimeout(() => go({ v: "home" }, "reset")); return; }
-    const fav = favOf(v.code);
+    const fav = placeOf({ ll: st.ll });
     const os = otherSide(st);
     const head = viewHead(`${fav && fav.kind !== "star" ? `${FAV_KINDS[fav.kind][0]} ` : ""}${esc(st.name)}`, `<b class="vh-side">${esc(stopSide(st))}</b>תחנה ${st.code}`,
       `<span class="vh-btns">${os ? `<button class="vh-ib" data-other aria-label="לצד השני של הכביש" title="לצד השני של הכביש">⇄</button>` : ""}<button class="vh-ib" data-search aria-label="חיפוש" title="חיפוש">${SEARCH_SVG}</button>
@@ -1336,14 +1633,14 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     pick.innerHTML = `<span>לשמור בשם:</span><button data-kind="home">🏠 הבית</button><button data-kind="work">💼 העבודה</button><button data-kind="star">⭐ סתם שמורה</button>`;
     heroBox.appendChild(pick);
     head.querySelector("[data-fav]").addEventListener("click", () => {
-      if (favOf(v.code)) { setFav(v.code, null); toast("התחנה הוסרה מהתחנות שלי"); buildSheet(); renderSlow(); return; }
+      if (placeOf({ ll: st.ll })) { savePlace({ name: st.name, ll: st.ll }, null); toast("הוסר מהמקומות שלי"); buildSheet(); renderSlow(); return; }
       pick.hidden = !pick.hidden;
       requestAnimationFrame(() => applySheet());
     });
     pick.addEventListener("click", e => {
       const b = e.target.closest("[data-kind]");
       if (!b) return;
-      setFav(v.code, b.dataset.kind);
+      savePlace({ name: st.name, ll: st.ll }, b.dataset.kind);
       toast(`נשמר${b.dataset.kind === "star" ? "" : ` בשם "${FAV_KINDS[b.dataset.kind][1]}"`} · תופיע במסך הראשי, ואפשר להחליק בין התחנות השמורות`);
       buildSheet(); renderSlow();
     });
@@ -1917,7 +2214,14 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const v = cur();
     if (!v) return [];
     if (v.v === "stop" || v.v === "trip") return v.code ? [v.code] : [];
-    if (v.v === "home") return homeCards().map(x => x.code).slice(0, 16);
+    if (v.v === "home") return nearLL ? nearStops(1).map(x => x.st.code) : [];
+    if (v.v === "route") {
+      const from = routeFrom(v), codes = new Set();
+      for (const o of v.opts || []) for (const l of o.legs) codes.add(String(l.dir.stops[l.i][0]));
+      if (from) nearStops(6, from).forEach(x => codes.add(x.st.code));
+      return [...codes].slice(0, 16);
+    }
+    if (v.v === "go") return (v.opt ? v.opt.legs : []).map(l => String(l.dir.stops[l.i][0]));
     return [];
   }
   async function pollBoard(force) {
@@ -2034,6 +2338,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     renderExtra(now);
     const line = viewLine();
     if (v.v === "home") renderHome(now);
+    else if (v.v === "route") { renderRoute(v, now); routeBuses(v, now); }
+    else if (v.v === "go") renderGo(v, now);
     else if (v.v === "stop") renderStop(v, now);
     else if (v.v === "line" && line) renderLine(line, dirOf(line), decisions.get(line.id), t);
     else if (v.v === "trip") renderTrip(v, t, now);
@@ -2444,7 +2750,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       const l = lineById(state.primary), m = l && state.mine[`${l.id}|${state.dir}`];
       if (m != null) code = String(m);
     }
-    if (store.get("nearOk", false)) nav.push({ v: "home" }); // location allowed: open on "near me" + my stops
+    if (true) nav.push({ v: "home" }); // the app starts with "לאן נוסעים?"
     else if (code != null && STOPS.has(String(code))) {
       state.stop = String(code); store.set("stop", state.stop);
       nav.push({ v: "stop", code: state.stop, filter: [] });
