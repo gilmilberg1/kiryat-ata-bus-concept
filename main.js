@@ -1181,12 +1181,24 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   ].map(([icon, name, re]) => { const st = [...STOPS.values()].find(s => re.test(s.name)); return st && { icon, name, ll: st.ll }; }).filter(Boolean);
   const PLACE_KINDS = { home: ["🏠", "הבית"], work: ["💼", "העבודה"], star: ["⭐", ""] };
   function places() {
-    let p = store.get("places", null);
-    if (!p) { // first run of this version: my saved stops become places
-      p = store.get("favStops", []).filter(f => STOPS.has(String(f.code))).map(f => { const st = STOPS.get(String(f.code)); return { kind: f.kind, name: st.name, ll: st.ll }; });
-      store.set("places", p);
-    }
-    return p;
+    const saved = store.get("places", null);
+    if (Array.isArray(saved)) return saved;
+
+    // Earlier releases saved home/work as {line, dir, stop}, then added favorite stops separately.
+    const migrated = [];
+    const addStop = (kind, code) => {
+      const stop = STOPS.get(String(code));
+      if (!stop || !["home", "work", "star"].includes(kind)) return;
+      if (migrated.some(p => p.kind === kind && p.ll === stop.ll)) return;
+      if (kind !== "star" && migrated.some(p => p.kind === kind)) kind = "star";
+      if (kind === "star" && migrated.some(p => p.ll === stop.ll)) return;
+      migrated.push({ kind, name: stop.name, ll: stop.ll });
+    };
+    for (const kind of ["home", "work"]) addStop(kind, saved?.[kind]?.stop);
+    const favorites = store.get("favStops", []);
+    if (Array.isArray(favorites)) favorites.forEach(f => addStop(f?.kind, f?.code));
+    store.set("places", migrated);
+    return migrated;
   }
   const samePlace = (a, b) => a && b && Math.abs(a.ll[0] - b.ll[0]) < 1e-4 && Math.abs(a.ll[1] - b.ll[1]) < 1e-4;
   const placeOf = to => places().find(p => samePlace(p, to));
