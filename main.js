@@ -847,7 +847,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const big = state.pickMap;
     for (const st of STOPS.values()) {
       if (v.v === "stop" && st.code === v.code) continue;
-      L.circleMarker(st.ll, { radius: big ? 8 : 5.5, color: "#334155", weight: big ? 3 : 2, fillColor: "#fff", fillOpacity: 1, opacity: v.v === "stop" ? .35 : 1 })
+      L.circleMarker(st.ll, { radius: big ? 8 : 5.5, color: "#334155", weight: big ? 3 : 2, fillColor: "#fff", fillOpacity: v.v === "stop" ? .3 : 1, opacity: v.v === "stop" ? .3 : 1 })
         .bindTooltip(st.name, { direction: "top", className: "stop-label" })
         .on("click", () => openStop(st.code))
         .addTo(stopsLayer);
