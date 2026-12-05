@@ -836,23 +836,18 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     else if (how === "replace" && nav.length) nav.pop();
     nav.push(view);
     if (how === "push" && nav.length > 1) { try { history.pushState({ ka: 1 }, ""); pushed++; } catch (e) { /* ignore */ } }
-    animated(enterView);
+    enterView();
   }
-  // Screen changes cross-fade (and a tapped row grows into the trip card) where the browser supports it.
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  function animated(fn) {
-    if (!document.startViewTransition || calm.matches || document.hidden || !booted) { fn(); return; }
-    try { document.startViewTransition(fn).finished.finally(() => { delete root.dataset.swipe; }); } catch (e) { fn(); }
-  }
   let booted = false;
   function back() {
     if (nav.length < 2) return;
     if (pushed > 0) { history.back(); return; } // popstate does the rest
-    nav.pop(); animated(enterView);
+    nav.pop(); enterView();
   }
   addEventListener("popstate", () => {
     if (pushed > 0) pushed--;
-    if (nav.length > 1) { nav.pop(); animated(enterView); }
+    if (nav.length > 1) { nav.pop(); enterView(); }
   });
   const viewLine = () => { const v = cur(); return v && (v.v === "line" || v.v === "trip") && v.id ? lineById(v.id) : null; };
   const mapLines = () => { const l = viewLine(); return l ? [l.id] : []; };
@@ -861,6 +856,24 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
 
   function enterView() {
     const v = cur();
+    try {
+      displayView(v);
+    } catch (error) {
+      console.error("Could not open screen", v.v, error);
+      builtFor = null;
+      screenAC.abort();
+      heroBox.replaceChildren();
+      body.replaceChildren();
+      viewHead(v.to ? esc(v.to.name) : "פתיחת המסך", "");
+      const message = document.createElement("div");
+      message.className = "bh is-empty";
+      message.innerHTML = '<b>המסך לא נטען</b><button type="button" class="btn">ניסיון נוסף</button>';
+      message.querySelector("button").addEventListener("click", enterView);
+      body.appendChild(message);
+      if (!isSide()) { snap = 2; applySheet(); }
+    }
+  }
+  function displayView(v) {
     closeSettings();
     state.picking = false;
     state.pickMap = false;
@@ -871,13 +884,15 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     }
     root.dataset.view = v.v;
     extraSig = "";
+    buildSheet();
+    body.scrollTop = 0;
+    sheet.scrollTop = 0;
+    if (!isSide()) { snap = SNAP[v.v]; applySheet(); }
     busLayer.clearLayers();
     syncGeoWatch();
     buildRoutes();
     buildStopsLayer();
-    buildSheet();
     renderSlow();
-    if (!isSide()) { snap = SNAP[v.v]; applySheet(); }
     requestAnimationFrame(() => fitVisible(true, booted));
     // Once the first live answer for this screen arrives, frame the bus and the stop together.
     pollGps().then(() => { renderSlow(); if (cur() === v && !v.fitted && (v.v === "trip" || v.v === "line")) { v.fitted = true; fitVisible(true, true); } });
@@ -1625,7 +1640,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     head.querySelector("[data-search]").addEventListener("click", () => go({ v: "home" }));
     if (os) head.querySelector("[data-other]").addEventListener("click", () => {
       toast(`עברנו לצד השני: ${stopSide(os)}`);
-      root.dataset.swipe = "left"; go({ v: "stop", code: os.code, filter: [] }, "replace");
+      go({ v: "stop", code: os.code, filter: [] }, "replace");
     });
     const pick = document.createElement("div");
     pick.className = "fav-pick";
@@ -1708,7 +1723,6 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     });
   }
   function swipeTo(code, side) {
-    root.dataset.swipe = side;
     state.stop = code; store.set("stop", code);
     go({ v: "stop", code, filter: [] }, "replace");
     try { navigator.vibrate && navigator.vibrate(8); } catch (e) {}
