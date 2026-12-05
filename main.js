@@ -707,6 +707,16 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   function fitVisible(focus, fly) {
     const v = cur(), b = L.latLngBounds([]), line = viewLine();
     if (!v) return;
+    if (v.v === "home" && focus && !state.pickMap) { // the card in the middle (and me, when close)
+      const c = heroBox.querySelector(".hc.is-on[data-code]");
+      if (c) {
+        const pts = [STOPS.get(c.dataset.code).ll];
+        if (nearLL && L.latLng(nearLL).distanceTo(pts[0]) < 1500) pts.push(nearLL);
+        const mp = mapPadding(), opt = { paddingTopLeft: mp.tl, paddingBottomRight: mp.br, maxZoom: 17 };
+        if (fly && !calm.matches) map.flyToBounds(L.latLngBounds(pts), Object.assign(opt, { duration: 0.6 })); else map.fitBounds(L.latLngBounds(pts), opt);
+        return;
+      }
+    }
     if (line) {
       const dir = dirOf(line), d = decisions.get(line.id);
       if (focus && d) {
@@ -752,10 +762,10 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       if (!dragging) return;
       dragging = false; sheet.classList.remove("dragging");
       const moved = startY - e.clientY;
-      if (Math.abs(moved) < 6) snap = (snap + 1) % 4;
+      if (Math.abs(moved) < 6) snap = snap === 3 ? 2 : 3;
       else {
         const h = startH + moved, hs = snapHeights();
-        snap = hs.reduce((best, v, i) => Math.abs(v - h) < Math.abs(hs[best] - h) ? i : best, 0);
+        snap = Math.max(1, hs.reduce((best, v, i) => Math.abs(v - h) < Math.abs(hs[best] - h) ? i : best, 0));
       }
       applySheet();
       if (snap > 1) scrollToBus();
@@ -790,7 +800,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       sheet.classList.remove("dragging");
       const moved = tY - lastY, h = tH + moved, hs = snapHeights();
       let next = hs.reduce((best, v, i) => Math.abs(v - h) < Math.abs(hs[best] - h) ? i : best, 0);
-      if (next === snap && Math.abs(moved) > 50) next = Math.max(0, Math.min(3, snap + (moved > 0 ? 1 : -1)));
+      if (next === snap && Math.abs(moved) > 50) next = Math.min(3, snap + (moved > 0 ? 1 : -1));
+      next = Math.max(1, next);
       snap = next; tY = null; tDrag = false;
       applySheet();
     };
@@ -830,7 +841,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   const viewLine = () => { const v = cur(); return v && (v.v === "line" || v.v === "trip") && v.id ? lineById(v.id) : null; };
   const mapLines = () => { const l = viewLine(); return l ? [l.id] : []; };
   const planOpen = () => { const v = cur(); return !!(v && v.v === "trip" && v.plan); };
-  const SNAP = { home: 2, stop: 2, lines: 3, line: 1, trip: 1 };
+  const SNAP = { home: 2, stop: 2, lines: 3, line: 2, trip: 2 };
 
   function enterView() {
     const v = cur();
@@ -875,6 +886,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   let extraSig = "";
   function renderExtra(now) {
     const v = cur();
+    if (v.v === "home") { renderHomeMap(now); return; }
     let pin = null, items = [];
     if (v.v === "stop") {
       pin = STOPS.get(v.code);
@@ -904,6 +916,24 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         pane: "buses", keyboard: false,
         icon: L.divIcon({ className: "", iconSize: [54, 30], iconAnchor: [27, 15], html: `<div class="xb${a.fresh ? "" : " old"}" style="--c:${c}">${BUS_SVG}<b>${esc(a.v.line_name)}</b></div>` })
       }).on("click", () => openTripFromVisit(v.code, a.v)).addTo(extraLayer);
+    }
+  }
+
+  function renderHomeMap(now) {
+    const bs = homeBubbles(now);
+    const sig = JSON.stringify(["home", nearLL, bs.map(b => [b.st.code, b.on, b.n.line, b.n.when, b.n.none, b.n.loading])]);
+    if (sig === extraSig) return;
+    extraSig = sig;
+    extraLayer.clearLayers();
+    if (nearLL) L.marker(nearLL, { interactive: false, keyboard: false, zIndexOffset: 500,
+      icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="me-dot"></div>` }) }).addTo(extraLayer);
+    for (const b of bs) {
+      const n = b.n, inner = n.loading ? `<span class="spin"></span>` : n.none || n.off ? `<span class="nb-z">😴</span>`
+        : `<b style="--c:${n.color}">${esc(n.line)}</b><span>${esc(n.when)}</span>`;
+      const arrow = `<i class="nb-pt">${b.deg == null ? "" : `<svg viewBox="0 0 24 24" style="transform:rotate(${b.deg}deg)"><path d="M12 4l7 14-7-4-7 4z"/></svg>`}</i>`;
+      L.marker(b.st.ll, { keyboard: false, zIndexOffset: b.on ? 900 : 400,
+        icon: L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: `<div class="nb-w${b.on ? " is-on" : ""}">${arrow}<div class="nb"><div class="nb-card">${inner}</div>${b.on ? `<div class="nb-name">${esc(shortName(b.st.name))}</div>` : ""}</div></div>` })
+      }).on("click", () => openStop(b.st.code)).addTo(extraLayer);
     }
   }
 
@@ -1019,14 +1049,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   let screenAC = new AbortController();
   let builtFor = null; // the screen the panel currently shows (a screen change may still be animating in)
   const on = (el, ev, fn, opt) => el.addEventListener(ev, fn, Object.assign({ signal: screenAC.signal }, opt));
-  let meMarker = null;
-  function showMe(ll) {
-    if (meMarker) meMarker.remove();
-    meMarker = L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 700,
-      icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="me-dot"></div>` }) }).addTo(map);
-  }
   function buildSheet() {
-    if (meMarker && cur().v !== "home") { meMarker.remove(); meMarker = null; }
     screenAC.abort(); screenAC = new AbortController();
     builtFor = cur();
     heroBox.innerHTML = "";
@@ -1047,21 +1070,6 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     heroBox.appendChild(h);
     return h;
   }
-  function modeTabs(active) {
-    const el = document.createElement("div");
-    el.className = "mode-tabs";
-    el.innerHTML = `<button data-tab="stop" class="${active === "stop" ? "is-on" : ""}">${STOP_SVG}לפי תחנה</button>
-      <button data-tab="line" class="${active === "line" ? "is-on" : ""}">${SEARCH_SVG}חיפוש קו</button>`;
-    el.addEventListener("click", e => {
-      const b = e.target.closest("[data-tab]");
-      if (!b || b.dataset.tab === active) return;
-      if (b.dataset.tab === "line") go({ v: "lines" }, cur().v === "home" && nav.length === 1 ? "push" : "replace");
-      else if (nav.length > 1) back();
-      else go(state.stop && STOPS.has(state.stop) ? { v: "stop", code: state.stop, filter: [] } : { v: "home" }, "reset");
-    });
-    heroBox.appendChild(el);
-  }
-
   // ---------- My stops (shortcuts on the first screen; swipe between them on the board) ----------
   const FAV_KINDS = { home: ["🏠", "הבית"], work: ["💼", "העבודה"], star: ["⭐", ""] };
   const favs = () => store.get("favStops", []).filter(f => STOPS.has(String(f.code)));
@@ -1093,28 +1101,131 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     return n ? `האוטובוס הבא לפי לוח הזמנים: <b style="color:${n.line.color}">${n.line.id}</b> ב-${fmtClock(n.at)}` : "אין עוד נסיעות היום לפי לוח הזמנים";
   };
 
-  // Home: my stops, then find a stop by name or number, or on the map.
+  // Home: answers without tapping. A row of cards (my saved stops, then the stops nearest to me), each with
+  // its next bus; the map follows the card in the middle and shows a bubble per stop. One search box finds
+  // stops (name / street / number) and lines.
   function stopItem(st) {
     return `<li data-code="${st.code}"><span class="st-ic">${STOP_SVG}</span><span class="pk-tx"><b>${esc(st.name)}</b><em class="st-side">${esc(stopSide(st))}</em><small>תחנה ${st.code} · ${esc(lineIds(st))}</small></span></li>`;
   }
-  function buildHome(v) {
-    if (nav.length > 1) viewHead("החלפת תחנה", "");
-    modeTabs("stop");
-    const f = favs();
-    if (f.length) {
-      const row = document.createElement("div");
-      row.className = "favs";
-      row.innerHTML = f.map(x => `<button class="fav" data-code="${x.code}"><span class="fav-k">${FAV_KINDS[x.kind][0]} ${esc(favLabel(x))}</span>
-        ${x.kind !== "star" ? `<span class="fav-st">${esc(STOPS.get(x.code).name)}</span>` : ""}<span class="fav-next"></span></button>`).join("");
-      row.addEventListener("click", e => { const b = e.target.closest("[data-code]"); if (b) openStop(b.dataset.code); });
-      row.addEventListener("touchstart", e => e.stopPropagation(), { passive: true });
-      heroBox.appendChild(row);
+  // Where I am (kept for the whole visit, so going back to the first screen doesn't lose it).
+  let nearLL = null, nearAt = 0, locating = null;
+  function locateMe(quiet) {
+    if (!navigator.geolocation) { if (!quiet) toast("הדפדפן לא תומך במיקום"); return Promise.resolve(null); }
+    if (locating) return locating;
+    locating = new Promise(res => navigator.geolocation.getCurrentPosition(pos => {
+      nearLL = [pos.coords.latitude, pos.coords.longitude]; nearAt = Date.now();
+      store.set("nearOk", true);
+      locating = null; res(nearLL);
+    }, () => {
+      locating = null;
+      if (!quiet) toast("לא הצלחנו לדעת איפה אתם. צריך לאשר גישה למיקום (בלחיצה על המנעול ליד כתובת האתר), או לחפש תחנה.");
+      res(null);
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }));
+    return locating;
+  }
+  const nearStops = (n = 6) => !nearLL ? [] : [...STOPS.values()].map(st => ({ st, d: L.latLng(st.ll).distanceTo(nearLL) }))
+    .sort((a, b) => a.d - b.d).slice(0, n);
+  const fmtDist = d => d < 1000 ? Math.round(d / 10) * 10 + " מ׳" : (d / 1000).toFixed(1) + " ק״מ";
+  const walkMin = d => Math.max(1, Math.round(d * 1.3 / 80));
+  // The cards on the first screen: saved stops first, then the nearest ones.
+  function homeCards() {
+    const out = favs().map(f => ({ code: f.code, fav: f }));
+    for (const { st, d } of nearStops(6)) {
+      const c = out.find(x => x.code === st.code);
+      if (c) c.d = d; else out.push({ code: st.code, d });
     }
+    return out;
+  }
+  // Which way the buses leave this stop (degrees from north), from the route of a line that stops here.
+  const bearingCache = new Map();
+  function stopBearing(st) {
+    if (bearingCache.has(st.code)) return bearingCache.get(st.code);
+    let deg = null;
+    const x = st.serves.find(s => !s.last) || st.serves[0];
+    if (x) {
+      const dir = x.line.dirs[x.dirKey], d = dir.stopD[x.i], a = pointAt(dir, d - 20).ll, b = pointAt(dir, d + 40).ll;
+      const dy = b[0] - a[0], dx = (b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180);
+      if (dx || dy) deg = Math.round(Math.atan2(dx, dy) * 180 / Math.PI);
+    }
+    bearingCache.set(st.code, deg);
+    return deg;
+  }
+  // The next bus at a stop, short: { html, color, eta } (live first, else the timetable).
+  function nextShort(code, now, t) {
+    const c = stopCache.get(code), a = (arrivalsAt(code, now) || [])[0];
+    if (a) {
+      const r = REF.get(String(a.v.line)), col = r ? r.line.color : "#475569";
+      return { line: a.v.line_name, color: col, eta: a.eta, when: a.eta < 60 ? "מגיע" : a.eta < 5400 ? `${mins(a.eta)} דק׳` : fmtClock(t + a.eta), live: a.fresh, dest: a.v.dest };
+    }
+    const n = schedNext(code, t);
+    if (c && c.visits) return n ? { line: n.line.id, color: n.line.color, eta: n.at - t, when: fmtClock(n.at), sched: true, dest: shortName(n.to) } : { none: true };
+    if (c && c.err) return n ? { line: n.line.id, color: n.line.color, eta: n.at - t, when: fmtClock(n.at), sched: true, dest: shortName(n.to) } : { off: true };
+    return { loading: true };
+  }
+  const greeting = () => { const h = Math.floor(T() / 3600) % 24; return h < 5 ? "לילה טוב 🌙" : h < 12 ? "בוקר טוב ☀️" : h < 17 ? "צהריים טובים 🌤️" : h < 21 ? "ערב טוב 🌆" : "לילה טוב 🌙"; };
+  let homeIdx = 0;
+  function buildHome(v) {
+    if (nav.length > 1) viewHead("חיפוש", "");
+    else {
+      const h = document.createElement("div");
+      h.className = "hm-hello";
+      h.textContent = greeting();
+      heroBox.appendChild(h);
+    }
+    const cards = homeCards();
+    const row = document.createElement("div");
+    row.className = "hc-row";
+    row.innerHTML = cards.map((x, k) => {
+      const st = STOPS.get(x.code), fav = x.fav;
+      const tag = fav ? `${FAV_KINDS[fav.kind][0]} ${esc(favLabel(fav))}` : `📍 ${fmtDist(x.d)} · ${walkMin(x.d)} דק׳ הליכה`;
+      return `<button class="hc" data-code="${x.code}" data-k="${k}"><span class="hc-tag">${tag}</span>
+        <b class="hc-name">${esc(st.name)}</b><span class="hc-side">${esc(stopSide(st))}</span><span class="hc-next"></span></button>`;
+    }).join("") + (nearLL ? "" : `<button class="hc hc-near" data-near><span class="hc-big">📍</span><b class="hc-name">מה קרוב אליי?</b><span class="hc-side">התחנות הכי קרובות, ומה מגיע אליהן</span></button>`);
+    heroBox.appendChild(row);
+    if (cards.length + (nearLL ? 0 : 1) > 1) {
+      const dots = document.createElement("div");
+      dots.className = "hc-dots";
+      dots.innerHTML = Array.from({ length: cards.length + (nearLL ? 0 : 1) }, () => "<i></i>").join("");
+      heroBox.appendChild(dots);
+    }
+    row.addEventListener("touchstart", e => e.stopPropagation(), { passive: true });
+    row.addEventListener("click", e => {
+      if (e.target.closest("[data-near]")) { findNear(false); return; }
+      const b = e.target.closest("[data-code]");
+      if (!b) return;
+      if (+b.dataset.k !== homeIdx) { b.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }); return; }
+      openStop(b.dataset.code);
+    });
+    // The card in the middle drives the map.
+    let st0 = null;
+    const onScroll = () => {
+      const r = row.getBoundingClientRect(), mid = r.left + r.width / 2;
+      let best = 0, bd = Infinity;
+      [...row.children].forEach((c, k) => { const cr = c.getBoundingClientRect(), d = Math.abs(cr.left + cr.width / 2 - mid); if (d < bd) { bd = d; best = k; } });
+      if (best === homeIdx && st0 !== null) return;
+      st0 = 1;
+      homeIdx = best;
+      [...row.children].forEach((c, k) => c.classList.toggle("is-on", k === best));
+      heroBox.querySelectorAll(".hc-dots i").forEach((d, k) => d.classList.toggle("is-on", k === best));
+      try { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(3); } catch (e) {}
+      extraSig = "";
+      renderExtra(Date.now());
+      fitVisible(true, true);
+    };
+    let sT = null;
+    row.addEventListener("scroll", () => { clearTimeout(sT); sT = setTimeout(onScroll, 90); }, { passive: true });
+    homeIdx = Math.min(homeIdx, Math.max(0, row.children.length - 1));
+    requestAnimationFrame(() => {
+      const c = row.children[homeIdx];
+      if (c) row.scrollLeft += c.getBoundingClientRect().left + c.offsetWidth / 2 - (row.getBoundingClientRect().left + row.clientWidth / 2);
+      st0 = null; onScroll();
+    });
+
+    // One search box: stops and lines.
     const box = document.createElement("div");
     box.className = "home";
-    box.innerHTML = `<input class="hm-search" type="search" enterkeyhint="search" autocomplete="off" placeholder="חיפוש תחנה לפי שם או מספר" aria-label="חיפוש תחנה לפי שם או מספר">
-      <div class="hm-row"><button class="hm-near" data-near><span class="hn-dot"></span>תחנות קרובות אליי</button>
-      <button class="hm-map${state.pickMap ? " is-on" : ""}" data-map>${PIN_SVG}${state.pickMap ? "לחצו על תחנה במפה" : "בחירה על המפה"}</button></div>`;
+    box.innerHTML = `<input class="hm-search" type="search" enterkeyhint="search" autocomplete="off" placeholder="🔍 תחנה, רחוב, מספר תחנה או קו" aria-label="חיפוש תחנה או קו">
+      <div class="hm-chips"><button data-wheel>🎡 בחירת קו</button><button data-map>${PIN_SVG}בחירה על המפה</button>${nearLL ? `<button data-near>📍 לרענן מיקום</button>` : ""}</div>`;
     heroBox.appendChild(box);
     const input = box.querySelector(".hm-search");
     const list = document.createElement("ul");
@@ -1122,57 +1233,37 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     body.appendChild(list);
     const draw = () => {
       const q = input.value.trim();
-      if (!q && near) {
-        const items = [...STOPS.values()].map(st => ({ st, d: L.latLng(st.ll).distanceTo(near) })).sort((a, b) => a.d - b.d).slice(0, 8);
-        list.innerHTML = `<li class="st-sec">הקרובות אליך${items[0].d > 3000 ? " (אתם רחוקים מקרית אתא)" : ""}</li>`
-          + items.map(({ st, d }) => stopItem(st).replace("</li>", `<span class="st-dist"><b>${d < 1000 ? Math.round(d / 10) * 10 + " מ׳" : (d / 1000).toFixed(1) + " ק״מ"}</b><small>${Math.max(1, Math.round(d * 1.3 / 80))} דק׳ הליכה</small></span></li>`)).join("");
-        return;
-      }
+      list.hidden = !q && !store.get("recentStops", []).length;
       if (!q) {
-        const rec = store.get("recentStops", []).filter(c => !favOf(String(c))).map(c => STOPS.get(String(c))).filter(Boolean);
-        list.innerHTML = (rec.length ? `<li class="st-sec">תחנות אחרונות</li>${rec.map(stopItem).join("")}` : "")
-          + `<li class="st-hint">מקלידים שם של תחנה או רחוב, או את מספר התחנה שכתוב על השלט.<br>אפשר גם ללחוץ על תחנה במפה.${f.length ? "" : "<br>☆ בלוח של תחנה שומר אותה כאן למעלה, למשל בשם \"הבית\"."}</li>`;
+        const rec = store.get("recentStops", []).filter(c => !cards.some(x => x.code === String(c))).map(c => STOPS.get(String(c))).filter(Boolean);
+        list.innerHTML = rec.length ? `<li class="st-sec">אחרונות</li>${rec.map(stopItem).join("")}` : "";
         return;
       }
+      const lines = DATA.lines.filter(l => l.id === q || (/^\d/.test(q) && l.id.startsWith(q)));
       const score = st => st.code === q ? 0 : st.code.startsWith(q) ? 1 : st.name.startsWith(q) ? 2 : 3;
       const items = [...STOPS.values()].filter(st => st.name.includes(q) || st.code.startsWith(q) || (st.city || "").includes(q))
         .sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name, "he")).slice(0, 40);
-      list.innerHTML = items.map(stopItem).join("") || `<li class="pk-empty">לא נמצאה תחנה בשם או במספר הזה</li>`;
+      list.innerHTML = lines.map(l => `<li data-line="${l.id}"><span class="ln-badge" style="--c:${l.color}">${l.id}</span><span class="pk-tx"><b>קו ${l.id}</b><small>${esc(ends(l))}</small></span></li>`).join("")
+        + (lines.length && items.length ? `<li class="st-sec">תחנות</li>` : "")
+        + items.map(stopItem).join("")
+        || `<li class="pk-empty">לא מצאנו. אפשר לנסות שם רחוב, מספר תחנה (כתוב על השלט) או מספר קו.</li>`;
     };
     input.addEventListener("input", draw);
     input.addEventListener("focus", () => { if (!isSide() && snap < 3) { snap = 3; applySheet(); } });
-    // Nearest stops: by the phone's location (asked on tap; automatic when already allowed).
-    let near = null;
-    const nb = box.querySelector("[data-near]");
-    const locate = quiet => {
-      if (!navigator.geolocation) { if (!quiet) toast("הדפדפן לא תומך במיקום"); return; }
-      nb.classList.add("is-busy");
-      navigator.geolocation.getCurrentPosition(pos => {
-        if (cur() !== v) return;
-        nb.classList.remove("is-busy"); nb.classList.add("is-on");
-        near = [pos.coords.latitude, pos.coords.longitude];
-        input.value = "";
-        showMe(near);
-        draw();
-        if (!isSide() && snap < 2) { snap = 2; applySheet(); }
-        // Me + the closest stops, above the panel.
-        const pts = [...STOPS.values()].map(st => st.ll).sort((x, y) => L.latLng(x).distanceTo(near) - L.latLng(y).distanceTo(near)).slice(0, 4);
-        const mp = mapPadding();
-        map.flyToBounds(L.latLngBounds(pts.concat([near])), { paddingTopLeft: mp.tl, paddingBottomRight: mp.br, maxZoom: 17, duration: 0.8 });
-      }, () => {
-        nb.classList.remove("is-busy");
-        if (!quiet) toast("לא הצלחנו לדעת איפה אתם. צריך לאשר לאפליקציה גישה למיקום (בהגדרות הדפדפן), או לחפש תחנה בשם.");
-      }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
-    };
-    nb.addEventListener("click", () => locate(false));
-    try { navigator.permissions.query({ name: "geolocation" }).then(p => { if (p.state === "granted" && cur() === v) locate(true); }).catch(() => {}); } catch (e) {}
-    list.addEventListener("click", e => { const li = e.target.closest("li[data-code]"); if (li) openStop(li.dataset.code); });
-    box.querySelector("[data-map]").addEventListener("click", () => {
+    list.addEventListener("click", e => {
+      const l = e.target.closest("li[data-line]");
+      if (l) { go({ v: "lines", start: l.dataset.line }); return; }
+      const li = e.target.closest("li[data-code]");
+      if (li) openStop(li.dataset.code);
+    });
+    box.addEventListener("click", e => {
+      if (e.target.closest("[data-wheel]")) { go({ v: "lines" }); return; }
+      if (e.target.closest("[data-near]")) { findNear(false); return; }
+      if (!e.target.closest("[data-map]")) return;
       state.pickMap = !state.pickMap;
       buildStopsLayer();
       const b = box.querySelector("[data-map]");
       b.classList.toggle("is-on", state.pickMap);
-      b.innerHTML = `${PIN_SVG}${state.pickMap ? "לחצו על תחנה במפה" : "בחירה על המפה"}`;
       if (state.pickMap) {
         input.blur();
         if (!isSide()) { snap = 1; applySheet(); }
@@ -1181,17 +1272,38 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       }
     });
     draw();
+    // Where am I: ask on tap; when already allowed, refresh quietly.
+    function findNear(quiet) {
+      box.classList.add("is-busy"); row.classList.add("is-busy");
+      locateMe(quiet).then(ll => {
+        if (cur() !== v) return;
+        box.classList.remove("is-busy"); row.classList.remove("is-busy");
+        if (!ll) return;
+        homeIdx = favs().length; // the nearest stop
+        buildSheet(); renderSlow(); pollBoard(true);
+      });
+    }
+    if (!nearLL || Date.now() - nearAt > 120000) {
+      try { navigator.permissions.query({ name: "geolocation" }).then(p => { if (p.state === "granted" && cur() === v) findNear(true); }).catch(() => {}); } catch (e) {}
+    }
   }
   function renderHome(now) {
     const t = T();
-    heroBox.querySelectorAll(".fav").forEach(b => {
-      const code = b.dataset.code, c = stopCache.get(code), a = (arrivalsAt(code, now) || [])[0];
-      const r = a && REF.get(String(a.v.line)), col = r ? r.line.color : "#475569";
-      const n = !a && schedNext(code, t);
-      setHtml(b.querySelector(".fav-next"), a ? `<b style="--c:${col}">${esc(a.v.line_name)}</b>${fmtArr(a.eta)}${a.fresh ? `<i class="live-dot"></i>` : ""}`
-        : c && c.visits ? (n ? `<b style="--c:${n.line.color}">${n.line.id}</b>ב-${fmtClock(n.at)}` : "אין עוד נסיעות היום")
-        : c && c.err ? `<span class="fav-off">אין חיבור כרגע</span>` : `<span class="spin"></span>`);
+    heroBox.querySelectorAll(".hc[data-code]").forEach(b => {
+      const n = nextShort(b.dataset.code, now, t);
+      setHtml(b.querySelector(".hc-next"), n.loading ? `<span class="spin"></span>` : n.off ? `<span class="hc-off">אין חיבור כרגע</span>`
+        : n.none ? `<span class="hc-off">אין עוד אוטובוסים היום 😴</span>`
+        : `<b class="hc-line" style="--c:${n.color}">${esc(n.line)}</b><span class="hc-when${n.sched ? " is-sched" : ""}">${n.sched ? "ב-" : n.eta >= 60 && n.eta < 5400 ? "בעוד " : ""}<b class="bh-num" data-k="${esc(n.when)}">${esc(n.when)}</b></span>${n.live ? `<i class="live-dot"></i>` : ""}`);
     });
+  }
+  // Map bubbles for the cards on the first screen: next bus + an arrow for the way buses leave.
+  function homeBubbles(now) {
+    const t = T(), out = [];
+    heroBox.querySelectorAll(".hc[data-code]").forEach((b, k) => {
+      const st = STOPS.get(b.dataset.code), n = nextShort(st.code, now, t), deg = stopBearing(st);
+      out.push({ st, on: k === homeIdx, deg, n, k });
+    });
+    return out;
   }
 
   // Stop: one big answer (the next bus), a 30-minute "radar", then everything else that arrives here.
@@ -1199,8 +1311,15 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const st = STOPS.get(v.code);
     if (!st) { setTimeout(() => go({ v: "home" }, "reset")); return; }
     const fav = favOf(v.code);
-    const head = viewHead(`<span class="vh-ic">${STOP_SVG}</span>${fav && fav.kind !== "star" ? `${FAV_KINDS[fav.kind][1]} · ` : ""}${esc(st.name)}`, `<b class="vh-side">${esc(stopSide(st))}</b>תחנה ${st.code} · ${esc(lineIds(st))}`,
-      `<button class="ln-star${fav ? " is-on" : ""}" data-fav aria-label="שמירה בתחנות שלי" title="שמירה בתחנות שלי">${fav ? "★" : "☆"}</button>`);
+    const os = otherSide(st);
+    const head = viewHead(`${fav && fav.kind !== "star" ? `${FAV_KINDS[fav.kind][0]} ` : ""}${esc(st.name)}`, `<b class="vh-side">${esc(stopSide(st))}</b>תחנה ${st.code}`,
+      `<span class="vh-btns">${os ? `<button class="vh-ib" data-other aria-label="לצד השני של הכביש" title="לצד השני של הכביש">⇄</button>` : ""}<button class="vh-ib" data-search aria-label="חיפוש" title="חיפוש">${SEARCH_SVG}</button>
+      <button class="vh-ib ln-star${fav ? " is-on" : ""}" data-fav aria-label="שמירה בתחנות שלי" title="שמירה בתחנות שלי">${fav ? "★" : "☆"}</button></span>`);
+    head.querySelector("[data-search]").addEventListener("click", () => go({ v: "home" }));
+    if (os) head.querySelector("[data-other]").addEventListener("click", () => {
+      toast(`עברנו לצד השני: ${stopSide(os)}`);
+      root.dataset.swipe = "left"; go({ v: "stop", code: os.code, filter: [] }, "replace");
+    });
     const pick = document.createElement("div");
     pick.className = "fav-pick";
     pick.hidden = true;
@@ -1225,24 +1344,16 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       dots.innerHTML = f.map((x, k) => `<i class="${k === fi ? "is-on" : ""}"></i>`).join("") + `<small>החליקו לתחנה השמורה הבאה</small>`;
       heroBox.appendChild(dots);
     }
-    const acts = document.createElement("div");
-    acts.className = "vh-actions";
-    acts.innerHTML = `<button class="chip-btn" data-change>${PIN_SVG}החלפת תחנה</button><button class="chip-btn" data-lines>${SEARCH_SVG}חיפוש קו</button>`;
-    acts.querySelector("[data-change]").addEventListener("click", () => go({ v: "home" }));
-    acts.querySelector("[data-lines]").addEventListener("click", () => go({ v: "lines" }));
-    heroBox.appendChild(acts);
-    const os = otherSide(st);
-    if (os) {
-      const ob = document.createElement("button");
-      ob.className = "other-side";
-      ob.innerHTML = `<span class="os-ic">⇄</span><span><b>לצד השני של הכביש</b><small>${esc(stopSide(os))}</small></span>`;
-      ob.addEventListener("click", () => { root.dataset.swipe = "left"; go({ v: "stop", code: os.code, filter: [] }, "replace"); });
-      heroBox.appendChild(ob);
+    if (!store.get("tipLong", false)) {
+      const tip = document.createElement("div");
+      tip.className = "tip";
+      tip.innerHTML = `<span>💡 לחיצה ארוכה על אוטובוס ברשימה = תזכורת מתי לצאת</span><button aria-label="סגירה">✕</button>`;
+      tip.querySelector("button").addEventListener("click", () => { store.set("tipLong", true); tip.remove(); });
+      heroBox.appendChild(tip);
     }
     body.innerHTML = `<div class="bd-hero"></div>
       <div class="radar"><div class="rd-track"><span class="rd-stop">${STOP_SVG}</span></div><div class="rd-ticks"><span>עכשיו</span><span>10</span><span>20</span><span>30 דק׳</span></div></div>
-      <div class="bd-filter"></div><div class="arr"></div>
-      <p class="data-note">זמני ההגעה: משרד התחבורה, בזמן אמת, לחצי השעה הקרובה בערך. מתעדכן לבד. לחיצה ארוכה על שורה = תזכורת לצאת.</p>`;
+      <div class="bd-filter"></div><div class="arr"></div>`;
     // Swipe sideways on the big card / radar: the next saved stop.
     let sx = null, sy = 0;
     const swipeArea = el => {
@@ -1296,6 +1407,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     try { navigator.vibrate && navigator.vibrate(8); } catch (e) {}
   }
   function remindFor(v, journey) {
+    store.set("tipLong", true);
     const a = (arrivalsAt(v.code) || []).find(x => x.v.trip === journey);
     if (!a) return;
     const r = REF.get(String(a.v.line));
@@ -1307,7 +1419,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       .sort((a, b) => (parseInt(a, 10) || 999) - (parseInt(b, 10) || 999) || a.localeCompare(b));
     const colorOf = a => { const r = REF.get(String(a.v.line)); return r ? r.line.color : "#475569"; };
     const colorByName = n => { const l = lineById(n); return l ? l.color : "#475569"; };
-    setHtml(body.querySelector(".bd-filter"), names.length < 2 && !v.filter.length ? "" :
+    setHtml(body.querySelector(".bd-filter"), names.length < 4 && !v.filter.length ? "" :
       `<button data-f="*" class="${v.filter.length ? "" : "is-on"}">כל הקווים</button>` +
       names.map(n => `<button data-f="${esc(n)}" class="${v.filter.includes(n) ? "is-on" : ""}" style="--c:${colorByName(n)}">${esc(n)}</button>`).join(""));
     const list = (all || []).filter(a => !v.filter.length || v.filter.includes(a.v.line_name));
@@ -1362,9 +1474,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }
 
   // Line search: a wheel of lines (with a tick under the finger), or type a number.
-  function buildLines() {
-    viewHead("חיפוש קו", "מסובבים את הגלגל, או מקלידים מספר");
-    modeTabs("line");
+  function buildLines(v) {
+    viewHead("בחירת קו", "מסובבים את הגלגל, או מקלידים מספר");
     const box = document.createElement("div");
     box.className = "home";
     box.innerHTML = `<input class="hm-search" type="search" autocomplete="off" placeholder="מספר קו, למשל 22" aria-label="מספר קו">`;
@@ -1445,7 +1556,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     });
     input.addEventListener("focus", () => { if (!isSide() && snap < 3) { snap = 3; applySheet(); } });
     // Start on the line I looked at last.
-    requestAnimationFrame(() => requestAnimationFrame(() => { turnTo(state.primary && lineById(state.primary) ? state.primary : order[0].id, false); paint(); }));
+    requestAnimationFrame(() => requestAnimationFrame(() => { turnTo(v.start && lineById(v.start) ? v.start : state.primary && lineById(state.primary) ? state.primary : order[0].id, false); paint(); }));
   }
   function toggleSaved(id) {
     const on = !state.lines.includes(id);
@@ -1796,7 +1907,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const v = cur();
     if (!v) return [];
     if (v.v === "stop" || v.v === "trip") return v.code ? [v.code] : [];
-    if (v.v === "home") return favs().map(f => f.code).slice(0, 8);
+    if (v.v === "home") return homeCards().map(x => x.code).slice(0, 16);
     return [];
   }
   async function pollBoard(force) {
@@ -1806,9 +1917,15 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     if (!force && codes.every(c => { const x = stopCache.get(c); return x && Date.now() - x.at < 4000; })) return;
     boardBusy = true;
     try {
-      const res = await fetch(`${RELAY}?stops=${codes.join(",")}`, { cache: "no-store" });
-      if (!res.ok && res.status !== 502) throw new Error(res.status);
-      storeVisits(codes, await res.json());
+      const parts = [];
+      for (let i = 0; i < codes.length; i += 8) parts.push(codes.slice(i, i + 8));
+      await Promise.all(parts.map(async part => {
+        try {
+          const res = await fetch(`${RELAY}?stops=${part.join(",")}`, { cache: "no-store" });
+          if (!res.ok && res.status !== 502) throw new Error(res.status);
+          storeVisits(part, await res.json());
+        } catch (e) { markFailed(part); }
+      }));
     } catch (e) {
       markFailed(codes);
     }
@@ -2317,7 +2434,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       const l = lineById(state.primary), m = l && state.mine[`${l.id}|${state.dir}`];
       if (m != null) code = String(m);
     }
-    if (code != null && STOPS.has(String(code))) {
+    if (store.get("nearOk", false)) nav.push({ v: "home" }); // location allowed: open on "near me" + my stops
+    else if (code != null && STOPS.has(String(code))) {
       state.stop = String(code); store.set("stop", state.stop);
       nav.push({ v: "stop", code: state.stop, filter: [] });
     } else nav.push({ v: "home" });
