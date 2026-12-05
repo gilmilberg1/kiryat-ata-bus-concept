@@ -1150,3 +1150,14 @@ html[data-swipe="right"]::view-transition-new(root) { animation: swInR .28s ease
 .night .fav-next b, .night .bh-line { color: #fff; }
 .fav-off { font-size: 12px; font-weight: 600; color: var(--muted); }
 .fav-pick[hidden], .radar[hidden], .trk[hidden], .fav-dots[hidden] { display: none; }
+/* v36: which side of the road */
+.vh-side { display: block; font-size: 15px; font-weight: 800; color: var(--ink); margin-bottom: 1px; }
+.st-side { display: block; font-style: normal; font-size: 13px; font-weight: 700; color: var(--ink); }
+.other-side { width: 100%; display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 9px 12px; font: inherit; text-align: start; cursor: pointer;
+  color: var(--ink); background: var(--bg); border: 1.5px dashed var(--line); border-radius: 14px; }
+.other-side .os-ic { width: 30px; height: 30px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: var(--surface, #fff); font-size: 17px; font-weight: 900; }
+.other-side b { display: block; font-size: 14px; }
+.other-side small { font-size: 12.5px; color: var(--muted); }
+.other-side:active { transform: scale(.98); }
+.vp-head { font-size: 18px; font-weight: 900; margin: 0 2px 2px; }
+@media (orientation: portrait) and (max-width: 700px) { .vp-wide { display: none; } }

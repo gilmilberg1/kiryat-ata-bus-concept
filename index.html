@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="styles.css?v=33">
+  <link rel="stylesheet" href="styles.css?v=36">
 </head>
 <body>
   <div id="splash" class="splash">
@@ -39,31 +39,34 @@
   </header>
 
   <div id="viewPop" class="view-pop" hidden>
-    <div class="vp-title">גודל תצוגה</div>
-    <div class="vp-opts" data-pref="density">
-      <button data-val="auto"><b class="dz dz-a">א</b>אוטומטי</button>
-      <button data-val="normal"><b class="dz dz-1">א</b>רגיל</button>
-      <button data-val="compact"><b class="dz dz-2">א</b>קומפקטי</button>
-      <button data-val="mini"><b class="dz dz-3">א</b>מיני</button>
-    </div>
-    <div class="vp-title">מראה</div>
+    <div class="vp-head">הגדרות</div>
+    <div class="vp-title">צבעים</div>
     <div class="vp-opts" data-pref="theme">
-      <button data-val="auto"><b class="mi">🌗</b>לפי השעה</button>
-      <button data-val="light"><b class="mi">☀️</b>בהיר</button>
-      <button data-val="dark"><b class="mi">🌙</b>כהה</button>
+      <button data-val="auto"><b class="mi">🌗</b>לבד לפי השעה</button>
+      <button data-val="light"><b class="mi">☀️</b>תמיד בהיר</button>
+      <button data-val="dark"><b class="mi">🌙</b>תמיד כהה</button>
     </div>
-    <div class="vp-title">רשימת התחנות</div>
+    <div class="vp-title">גודל הכתב</div>
+    <div class="vp-opts" data-pref="density">
+      <button data-val="auto"><b class="dz dz-a">א</b>לבד</button>
+      <button data-val="normal"><b class="dz dz-1">א</b>גדול</button>
+      <button data-val="compact"><b class="dz dz-2">א</b>בינוני</button>
+      <button data-val="mini"><b class="dz dz-3">א</b>קטן</button>
+    </div>
+    <div class="vp-wide">
+    <div class="vp-title">איפה החלונית</div>
     <div class="vp-opts" data-pref="layout">
-      <button data-val="auto"><i class="lp lp-auto"></i>אוטומטי</button>
+      <button data-val="auto"><i class="lp lp-auto"></i>לבד</button>
       <button data-val="bottom"><i class="lp lp-bottom"></i>למטה</button>
       <button data-val="right"><i class="lp lp-right"></i>ימין</button>
       <button data-val="left"><i class="lp lp-left"></i>שמאל</button>
     </div>
-    <div class="vp-title">סיבוב מסך <small>(גם כשנעילת הסיבוב בטלפון פעילה)</small></div>
+    </div>
+    <div class="vp-title">כיוון המסך</div>
     <div class="vp-opts" data-pref="rotate">
       <button data-val="auto"><b class="mi">🔄</b>לפי הטלפון</button>
-      <button data-val="portrait"><b class="mi">📱</b>לאורך</button>
-      <button data-val="landscape"><b class="mi rot">📱</b>לרוחב</button>
+      <button data-val="portrait"><b class="mi">📱</b>תמיד לאורך</button>
+      <button data-val="landscape"><b class="mi rot">📱</b>תמיד לרוחב</button>
     </div>
     <button id="fsExit" class="hold-btn"><span>יציאה ממסך מלא</span><small>לחיצה ארוכה</small></button>
   </div>
@@ -97,6 +100,6 @@
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
   <script src="data.js?v=12"></script>
-  <script src="main.js?v=35"></script>
+  <script src="main.js?v=36"></script>
 </body>
 </html>

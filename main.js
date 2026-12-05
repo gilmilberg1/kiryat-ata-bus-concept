@@ -159,6 +159,25 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }));
   const stopArr = st => [st.code, st.name, st.ll[0], st.ll[1], 0, st.city]; // the data.js stop shape
   // Name + number + which lines leave from here and where to: tells apart two stops of the same name across the road.
+  // Which side of the road: where the buses from this stop are heading.
+  function stopSide(st) {
+    const tos = [...new Set(st.serves.filter(x => !x.last).map(x => shortName(x.to)))];
+    return tos.length ? `לכיוון ${tos.slice(0, 2).join(" / ")}${tos.length > 2 ? "…" : ""}` : "תחנה אחרונה (ירידה בלבד)";
+  }
+  // The stop across the road: same name nearby, or a very close stop.
+  function otherSide(st) {
+    let best = null, bd = Infinity;
+    for (const o of STOPS.values()) {
+      if (o === st) continue;
+      const d = L.latLng(st.ll).distanceTo(o.ll), score = o.name === st.name ? d : d + 1000;
+      if ((o.name === st.name ? d < 400 : d < 60) && score < bd) { bd = score; best = o; }
+    }
+    return best;
+  }
+  function lineIds(st) {
+    const ids = [...new Set(st.serves.map(x => x.line.id))];
+    return ids.length ? `${ids.length > 1 ? "קווים" : "קו"} ${ids.join(", ")}` : "";
+  }
   function stopDetail(st) {
     const go = st.serves.filter(x => !x.last), ids = [...new Set(go.map(x => x.line.id))], tos = [...new Set(go.map(x => x.to))];
     return `תחנה ${st.code}${st.city ? " · " + st.city : ""}` + (ids.length
@@ -1069,7 +1088,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
 
   // Home: my stops, then find a stop by name or number, or on the map.
   function stopItem(st) {
-    return `<li data-code="${st.code}"><span class="st-ic">${STOP_SVG}</span><span class="pk-tx"><b>${esc(st.name)}</b><small>${esc(stopDetail(st))}</small></span></li>`;
+    return `<li data-code="${st.code}"><span class="st-ic">${STOP_SVG}</span><span class="pk-tx"><b>${esc(st.name)}</b><em class="st-side">${esc(stopSide(st))}</em><small>תחנה ${st.code} · ${esc(lineIds(st))}</small></span></li>`;
   }
   function buildHome(v) {
     if (nav.length > 1) viewHead("החלפת תחנה", "");
@@ -1141,7 +1160,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const st = STOPS.get(v.code);
     if (!st) { setTimeout(() => go({ v: "home" }, "reset")); return; }
     const fav = favOf(v.code);
-    const head = viewHead(`<span class="vh-ic">${STOP_SVG}</span>${fav && fav.kind !== "star" ? `${FAV_KINDS[fav.kind][1]} · ` : ""}${esc(st.name)}`, esc(stopDetail(st)),
+    const head = viewHead(`<span class="vh-ic">${STOP_SVG}</span>${fav && fav.kind !== "star" ? `${FAV_KINDS[fav.kind][1]} · ` : ""}${esc(st.name)}`, `<b class="vh-side">${esc(stopSide(st))}</b>תחנה ${st.code} · ${esc(lineIds(st))}`,
       `<button class="ln-star${fav ? " is-on" : ""}" data-fav aria-label="שמירה בתחנות שלי" title="שמירה בתחנות שלי">${fav ? "★" : "☆"}</button>`);
     const pick = document.createElement("div");
     pick.className = "fav-pick";
@@ -1173,6 +1192,14 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     acts.querySelector("[data-change]").addEventListener("click", () => go({ v: "home" }));
     acts.querySelector("[data-lines]").addEventListener("click", () => go({ v: "lines" }));
     heroBox.appendChild(acts);
+    const os = otherSide(st);
+    if (os) {
+      const ob = document.createElement("button");
+      ob.className = "other-side";
+      ob.innerHTML = `<span class="os-ic">⇄</span><span><b>לצד השני של הכביש</b><small>${esc(stopSide(os))}</small></span>`;
+      ob.addEventListener("click", () => { root.dataset.swipe = "left"; go({ v: "stop", code: os.code, filter: [] }, "replace"); });
+      heroBox.appendChild(ob);
+    }
     body.innerHTML = `<div class="bd-hero"></div>
       <div class="radar"><div class="rd-track"><span class="rd-stop">${STOP_SVG}</span></div><div class="rd-ticks"><span>עכשיו</span><span>10</span><span>20</span><span>30 דק׳</span></div></div>
       <div class="bd-filter"></div><div class="arr"></div>
