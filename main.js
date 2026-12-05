@@ -160,6 +160,16 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   const stopArr = st => [st.code, st.name, st.ll[0], st.ll[1], 0, st.city]; // the data.js stop shape
   // Name + number + which lines leave from here and where to: tells apart two stops of the same name across the road.
   // Which side of the road: where the buses from this stop are heading.
+  // Every line gets its own color: ours from data.js, any other line a steady color from its number.
+  const MORE_COLORS = ["#7c3aed", "#ca8a04", "#db2777", "#4f46e5", "#65a30d", "#0284c7", "#b45309", "#9333ea", "#0f766e", "#dc2626"];
+  function nameColor(name) {
+    const l = lineById(String(name));
+    if (l) return l.color;
+    let h = 0;
+    for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return MORE_COLORS[h % MORE_COLORS.length];
+  }
+  const visitColor = v => { const r = REF.get(String(v.line)); return r ? r.line.color : nameColor(v.line_name); };
   function stopSide(st) {
     const tos = [...new Set(st.serves.filter(x => !x.last).map(x => shortName(x.to)))];
     return tos.length ? `לכיוון ${tos.slice(0, 2).join(" / ")}${tos.length > 2 ? "…" : ""}` : "תחנה אחרונה (ירידה בלבד)";
@@ -905,7 +915,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       icon: L.divIcon({ className: "", iconSize: [40, 48], iconAnchor: [20, 46], html: `<div class="stop-pin">${BUS_SVG}</div>` })
     }).addTo(extraLayer);
     for (const a of items) {
-      const r = REF.get(String(a.v.line)), c = r ? r.line.color : "#475569";
+      const r = REF.get(String(a.v.line)), c = visitColor(a.v);
       // The road the bus still has to drive to this stop (only for lines whose route we have).
       const dir = r && r.line.dirs[r.dirKey], si = dir ? dir.stops.findIndex(s => String(s[0]) === pin.code) : -1;
       if (si > 0) {
@@ -1154,7 +1164,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   function nextShort(code, now, t) {
     const c = stopCache.get(code), a = (arrivalsAt(code, now) || [])[0];
     if (a) {
-      const r = REF.get(String(a.v.line)), col = r ? r.line.color : "#475569";
+      const col = visitColor(a.v);
       return { line: a.v.line_name, color: col, eta: a.eta, when: a.eta < 60 ? "מגיע" : a.eta < 5400 ? `${mins(a.eta)} דק׳` : fmtClock(t + a.eta), live: a.fresh, dest: a.v.dest };
     }
     const n = schedNext(code, t);
@@ -1417,8 +1427,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const t = T(), c = stopCache.get(v.code), all = arrivalsAt(v.code, now);
     const names = [...new Set((all || []).map(a => a.v.line_name).concat(v.filter))]
       .sort((a, b) => (parseInt(a, 10) || 999) - (parseInt(b, 10) || 999) || a.localeCompare(b));
-    const colorOf = a => { const r = REF.get(String(a.v.line)); return r ? r.line.color : "#475569"; };
-    const colorByName = n => { const l = lineById(n); return l ? l.color : "#475569"; };
+    const colorOf = a => visitColor(a.v);
+    const colorByName = nameColor;
     setHtml(body.querySelector(".bd-filter"), names.length < 4 && !v.filter.length ? "" :
       `<button data-f="*" class="${v.filter.length ? "" : "is-on"}">כל הקווים</button>` +
       names.map(n => `<button data-f="${esc(n)}" class="${v.filter.includes(n) ? "is-on" : ""}" style="--c:${colorByName(n)}">${esc(n)}</button>`).join(""));
@@ -1624,7 +1634,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   // Trip: one bus, one stop.
   function buildTrip(v) {
     const line = viewLine();
-    viewHead(`<span class="vh-badge" style="--c:${line ? line.color : "#475569"}">${BUS_SVG}${esc(v.name)}</span>לכיוון ${esc(v.dest)}`, "");
+    viewHead(`<span class="vh-badge" style="--c:${line ? line.color : nameColor(v.name)}">${BUS_SVG}${esc(v.name)}</span>לכיוון ${esc(v.dest)}`, "");
     const card = document.createElement("div");
     card.className = "tc";
     card.style.viewTransitionName = "trip-card";
