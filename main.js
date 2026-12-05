@@ -998,9 +998,11 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
 
   // Listeners a screen puts on the shared panel are dropped when the next screen is built.
   let screenAC = new AbortController();
+  let builtFor = null; // the screen the panel currently shows (a screen change may still be animating in)
   const on = (el, ev, fn, opt) => el.addEventListener(ev, fn, Object.assign({ signal: screenAC.signal }, opt));
   function buildSheet() {
     screenAC.abort(); screenAC = new AbortController();
+    builtFor = cur();
     heroBox.innerHTML = "";
     body.innerHTML = "";
     rows = []; chips = []; passedToggle = null;
@@ -1816,7 +1818,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   // ---------- Rendering ----------
   function renderSlow() {
     const t = T(), v = cur();
-    if (!v) return;
+    if (!v || v !== builtFor) return;
     decisions = new Map(mapLines().map(id => [id, focusFor(lineById(id), t)]));
     for (const id of mapLines()) {
       const line = lineById(id), dir = dirOf(line), d = decisions.get(id), r = routes.get(id), trip = d.trip;
