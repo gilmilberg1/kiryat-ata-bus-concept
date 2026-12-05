@@ -1161,3 +1161,15 @@ html[data-swipe="right"]::view-transition-new(root) { animation: swInR .28s ease
 .other-side:active { transform: scale(.98); }
 .vp-head { font-size: 18px; font-weight: 900; margin: 0 2px 2px; }
 @media (orientation: portrait) and (max-width: 700px) { .vp-wide { display: none; } }
+/* v37: nearest stops */
+.hm-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.hm-near { display: flex; align-items: center; justify-content: center; gap: 8px; height: 42px; border-radius: 12px; cursor: pointer;
+  border: none; background: var(--ink); color: var(--surface, #fff); font: 700 14px "Heebo", sans-serif; }
+.hm-near .hn-dot { width: 12px; height: 12px; border-radius: 50%; background: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,.35); }
+.hm-near.is-busy .hn-dot { animation: bhPulse 1s infinite; --c: #3b82f6; }
+.hm-near.is-on { background: #2563eb; color: #fff; }
+.hm-near.is-on .hn-dot { background: #fff; }
+.st-dist { margin-inline-start: auto; flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; text-align: end; }
+.st-dist b { font-size: 14px; }
+.st-dist small { font-size: 11px; color: var(--muted); }
+.me-dot { width: 22px; height: 22px; border-radius: 50%; background: #2563eb; border: 3px solid #fff; box-sizing: border-box; box-shadow: 0 0 0 8px rgba(37,99,235,.2), 0 1px 4px rgba(0,0,0,.3); }

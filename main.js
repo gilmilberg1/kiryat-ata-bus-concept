@@ -1019,7 +1019,14 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   let screenAC = new AbortController();
   let builtFor = null; // the screen the panel currently shows (a screen change may still be animating in)
   const on = (el, ev, fn, opt) => el.addEventListener(ev, fn, Object.assign({ signal: screenAC.signal }, opt));
+  let meMarker = null;
+  function showMe(ll) {
+    if (meMarker) meMarker.remove();
+    meMarker = L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 700,
+      icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="me-dot"></div>` }) }).addTo(map);
+  }
   function buildSheet() {
+    if (meMarker && cur().v !== "home") { meMarker.remove(); meMarker = null; }
     screenAC.abort(); screenAC = new AbortController();
     builtFor = cur();
     heroBox.innerHTML = "";
@@ -1106,7 +1113,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const box = document.createElement("div");
     box.className = "home";
     box.innerHTML = `<input class="hm-search" type="search" enterkeyhint="search" autocomplete="off" placeholder="חיפוש תחנה לפי שם או מספר" aria-label="חיפוש תחנה לפי שם או מספר">
-      <button class="hm-map${state.pickMap ? " is-on" : ""}" data-map>${PIN_SVG}${state.pickMap ? "לחצו על תחנה במפה" : "בחירה על המפה"}</button>`;
+      <div class="hm-row"><button class="hm-near" data-near><span class="hn-dot"></span>תחנות קרובות אליי</button>
+      <button class="hm-map${state.pickMap ? " is-on" : ""}" data-map>${PIN_SVG}${state.pickMap ? "לחצו על תחנה במפה" : "בחירה על המפה"}</button></div>`;
     heroBox.appendChild(box);
     const input = box.querySelector(".hm-search");
     const list = document.createElement("ul");
@@ -1114,6 +1122,12 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     body.appendChild(list);
     const draw = () => {
       const q = input.value.trim();
+      if (!q && near) {
+        const items = [...STOPS.values()].map(st => ({ st, d: L.latLng(st.ll).distanceTo(near) })).sort((a, b) => a.d - b.d).slice(0, 8);
+        list.innerHTML = `<li class="st-sec">הקרובות אליך${items[0].d > 3000 ? " (אתם רחוקים מקרית אתא)" : ""}</li>`
+          + items.map(({ st, d }) => stopItem(st).replace("</li>", `<span class="st-dist"><b>${d < 1000 ? Math.round(d / 10) * 10 + " מ׳" : (d / 1000).toFixed(1) + " ק״מ"}</b><small>${Math.max(1, Math.round(d * 1.3 / 80))} דק׳ הליכה</small></span></li>`)).join("");
+        return;
+      }
       if (!q) {
         const rec = store.get("recentStops", []).filter(c => !favOf(String(c))).map(c => STOPS.get(String(c))).filter(Boolean);
         list.innerHTML = (rec.length ? `<li class="st-sec">תחנות אחרונות</li>${rec.map(stopItem).join("")}` : "")
@@ -1127,6 +1141,31 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     };
     input.addEventListener("input", draw);
     input.addEventListener("focus", () => { if (!isSide() && snap < 3) { snap = 3; applySheet(); } });
+    // Nearest stops: by the phone's location (asked on tap; automatic when already allowed).
+    let near = null;
+    const nb = box.querySelector("[data-near]");
+    const locate = quiet => {
+      if (!navigator.geolocation) { if (!quiet) toast("הדפדפן לא תומך במיקום"); return; }
+      nb.classList.add("is-busy");
+      navigator.geolocation.getCurrentPosition(pos => {
+        if (cur() !== v) return;
+        nb.classList.remove("is-busy"); nb.classList.add("is-on");
+        near = [pos.coords.latitude, pos.coords.longitude];
+        input.value = "";
+        showMe(near);
+        draw();
+        if (!isSide() && snap < 2) { snap = 2; applySheet(); }
+        // Me + the closest stops, above the panel.
+        const pts = [...STOPS.values()].map(st => st.ll).sort((x, y) => L.latLng(x).distanceTo(near) - L.latLng(y).distanceTo(near)).slice(0, 4);
+        const mp = mapPadding();
+        map.flyToBounds(L.latLngBounds(pts.concat([near])), { paddingTopLeft: mp.tl, paddingBottomRight: mp.br, maxZoom: 17, duration: 0.8 });
+      }, () => {
+        nb.classList.remove("is-busy");
+        if (!quiet) toast("לא הצלחנו לדעת איפה אתם. צריך לאשר לאפליקציה גישה למיקום (בהגדרות הדפדפן), או לחפש תחנה בשם.");
+      }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+    };
+    nb.addEventListener("click", () => locate(false));
+    try { navigator.permissions.query({ name: "geolocation" }).then(p => { if (p.state === "granted" && cur() === v) locate(true); }).catch(() => {}); } catch (e) {}
     list.addEventListener("click", e => { const li = e.target.closest("li[data-code]"); if (li) openStop(li.dataset.code); });
     box.querySelector("[data-map]").addEventListener("click", () => {
       state.pickMap = !state.pickMap;
