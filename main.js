@@ -1367,17 +1367,20 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
         list.innerHTML = (pick ? `<button class="hm-me" data-me>📍 מהמיקום שלי</button>` : "")
           + (p.length ? `<div class="hm-sec">המקומות שלי</div><div class="pl-row">${p.map((x, k) => `<button class="pl" data-place="${k}"><span class="pl-ic">${PLACE_KINDS[x.kind][0]}</span><b>${esc(placeLabel(x))}</b><small class="pl-next">${x.kind !== "star" ? esc(x.name) : ""}</small></button>`).join("")}</div>` : "")
           + `<div class="hm-sec">מקומות פופולריים</div><div class="pop">${POPULAR.map((x, k) => `<button data-pop="${k}"><span>${x.icon}</span>${esc(x.name)}</button>`).join("")}</div>`
-          + (pick ? "" : `<div class="hm-sec">כבר בתחנה?</div><button class="at-stop" data-atstop><span class="as-ic">🚏</span><span class="as-tx"><b>מה מגיע לתחנה הקרובה</b><small class="as-next">${nearLL ? "" : "לחצו כדי למצוא את התחנה הכי קרובה"}</small></span></button>`);
+          + (pick ? "" : `<button class="at-stop" data-allines><span class="as-ic">🚌</span><span class="as-tx"><b>קו שלם על המפה</b><small class="as-next">בחרו קו, וראו את המסלול והאוטובוסים</small></span></button><div class="hm-sec">כבר בתחנה?</div><button class="at-stop" data-atstop><span class="as-ic">🚏</span><span class="as-tx"><b>מה מגיע לתחנה הקרובה</b><small class="as-next">${nearLL ? "" : "לחצו כדי למצוא את התחנה הכי קרובה"}</small></span></button>`);
         return;
       }
       const ql = q.replace(/["'׳״]/g, "");
+      const lineId = q.replace(/\s/g, "");
+      const lineHit = !pick && /^\d+[א-ת]?$/.test(lineId) && lineById(lineId) ? lineId : null;
+      const lineRow = lineHit ? `<li data-line="${esc(lineHit)}"><span class="f-ic">🚌</span><span class="pk-tx"><b>קו ${esc(lineHit)} על המפה</b><small>המסלול וכל האוטובוסים בזמן אמת</small></span></li>` : "";
       const pops = POPULAR.filter(x => x.name.includes(ql));
       const pl = places().filter(x => x.name.includes(ql) || placeLabel(x).includes(ql));
       const score = st => st.code === q ? 0 : st.name.startsWith(q) ? 1 : 2;
       const sts = [...STOPS.values()].filter(st => st.name.includes(q) || st.code.startsWith(q)).sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name, "he")).slice(0, 12);
       found = [...pl.map(x => ({ icon: PLACE_KINDS[x.kind][0], name: x.name, label: placeLabel(x), ll: x.ll })), ...pops.map(x => ({ icon: x.icon, name: x.name, ll: x.ll })),
         ...sts.map(st => ({ icon: "🚏", name: st.name, sub: `${st.city ? st.city + " · " : ""}תחנה ${st.code}`, ll: st.ll }))];
-      list.innerHTML = `<ul class="pk-list st-list">${found.map((x, k) => `<li data-found="${k}"><span class="f-ic">${x.icon}</span><span class="pk-tx"><b>${esc(x.label || x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span></li>`).join("")}
+      list.innerHTML = `<ul class="pk-list st-list">${lineRow}${found.map((x, k) => `<li data-found="${k}"><span class="f-ic">${x.icon}</span><span class="pk-tx"><b>${esc(x.label || x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span></li>`).join("")}
         <li data-addr class="f-addr"><span class="f-ic">🔎</span><span class="pk-tx"><b>חיפוש הכתובת "${esc(q)}"</b><small>רחוב ומספר, למשל "העצמאות 40 קרית אתא"</small></span></li></ul><div class="addr-res"></div>`;
     };
     const searchAddr = async () => {
@@ -1395,10 +1398,12 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     input.addEventListener("input", draw);
     input.addEventListener("focus", () => { if (!isSide() && snap < 3) { snap = 3; applySheet(); } });
     list.addEventListener("click", e => {
-      const el = e.target.closest("[data-place],[data-pop],[data-found],[data-ad],[data-addr],[data-atstop],[data-me]");
+      const el = e.target.closest("[data-place],[data-pop],[data-found],[data-ad],[data-addr],[data-atstop],[data-me],[data-allines],[data-line]");
       if (!el) return;
       const d = el.dataset;
-      if (d.place != null) { const p = places()[+d.place]; choose({ name: placeLabel(p), ll: p.ll }); }
+      if (d.line != null) go({ v: "lines", start: d.line });
+      else if (d.allines != null) go({ v: "lines" });
+      else if (d.place != null) { const p = places()[+d.place]; choose({ name: placeLabel(p), ll: p.ll }); }
       else if (d.pop != null) choose({ name: POPULAR[+d.pop].name, ll: POPULAR[+d.pop].ll });
       else if (d.found != null) { const f = found[+d.found]; choose({ name: f.label || f.name, ll: f.ll }); }
       else if (d.ad != null) choose(addr[+d.ad]);
