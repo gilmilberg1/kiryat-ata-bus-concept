@@ -1,0 +1,13 @@
+# Local service; secrets are read only by the authorized service account.
+[Unit]
+Description=Kiryat Ata SIRI staging relay
+[Service]
+Type=simple
+EnvironmentFile=-%h/.config/ka-siri/env
+ExecStart=/usr/bin/python3 %h/.local/share/ka-siri/current/server/siri/server.py
+Restart=on-failure
+RestartSec=60
+NoNewPrivileges=true
+UMask=0077
+[Install]
+WantedBy=default.target

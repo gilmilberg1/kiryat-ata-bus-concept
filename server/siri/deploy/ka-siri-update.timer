@@ -1,0 +1,9 @@
+# Disabled until the VM owner opts in. No GitHub-hosted deploy runner.
+[Unit]
+Description=Check for tested SIRI staging updates
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=30min
+RandomizedDelaySec=60
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,20 @@
+# Offline-only validation on the isolated branch; never deploy or call SIRI.
+name: SIRI staging tests
+on:
+  push:
+    branches: ["siri/staging-infrastructure"]
+    paths: ["server/siri/**", "data.js", ".github/workflows/siri-staging.yml"]
+permissions:
+  contents: read
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test relay and route mapping
+        run: cd server/siri && python3 -m unittest -v
+      - name: Validate deployment scripts
+        run: |
+          bash -n server/siri/deploy/bootstrap.sh
+          bash -n server/siri/deploy/update.sh

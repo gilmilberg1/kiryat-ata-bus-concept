@@ -1,0 +1,8 @@
+# Explicitly enabled updates from the dedicated staging branch.
+[Unit]
+Description=Test and update Kiryat Ata SIRI staging release
+[Service]
+Type=oneshot
+ExecStart=%h/.local/lib/ka-siri/update.sh
+NoNewPrivileges=true
+UMask=0077
