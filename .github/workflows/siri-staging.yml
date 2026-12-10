@@ -18,3 +18,4 @@ jobs:
         run: |
           bash -n server/siri/deploy/bootstrap.sh
           bash -n server/siri/deploy/update.sh
+          bash -n server/siri/deploy/connect-oci.sh
