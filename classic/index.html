@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#03132d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>אוטובוסים בקרית אתא · מה מגיע לתחנה</title>
+  <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="icon" href="../icon-192.png?v=4">
+  <link rel="apple-touch-icon" href="../icon-512.png?v=4">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="../styles.css?v=40">
+</head>
+<body>
+  <div id="splash" class="splash">
+    <div class="sp-art" aria-hidden="true">
+      <img src="../icon.svg?v=4#ride" alt="">
+    </div>
+    <button type="button" class="sp-go">התחל</button>
+  </div>
+  <button id="fsPill" class="fs-pill" hidden>⤢ חזרה למסך מלא</button>
+  <div id="map" dir="ltr"></div>
+
+  <header class="topbar">
+    <div class="topbar-end">
+      <button id="clock" class="clock" title="שינוי מהירות הדגמה">
+        <span class="clock-dot"></span><span id="clockTime">07:50</span><span id="clockSpeed" class="clock-speed">×10</span>
+      </button>
+      <button id="btnView" class="icon-btn" title="הגדרות" aria-expanded="false" aria-controls="viewPop">
+        <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="viewPop" class="view-pop" hidden>
+    <div class="vp-head">הגדרות</div>
+    <div class="vp-title">צבעים</div>
+    <div class="vp-opts" data-pref="theme">
+      <button data-val="auto"><b class="mi">🌗</b>לבד לפי השעה</button>
+      <button data-val="light"><b class="mi">☀️</b>תמיד בהיר</button>
+      <button data-val="dark"><b class="mi">🌙</b>תמיד כהה</button>
+    </div>
+    <div class="vp-title">גודל הכתב</div>
+    <div class="vp-opts" data-pref="density">
+      <button data-val="auto"><b class="dz dz-a">א</b>לבד</button>
+      <button data-val="normal"><b class="dz dz-1">א</b>גדול</button>
+      <button data-val="compact"><b class="dz dz-2">א</b>בינוני</button>
+      <button data-val="mini"><b class="dz dz-3">א</b>קטן</button>
+    </div>
+    <div class="vp-wide">
+    <div class="vp-title">איפה החלונית</div>
+    <div class="vp-opts" data-pref="layout">
+      <button data-val="auto"><i class="lp lp-auto"></i>לבד</button>
+      <button data-val="bottom"><i class="lp lp-bottom"></i>למטה</button>
+      <button data-val="right"><i class="lp lp-right"></i>ימין</button>
+      <button data-val="left"><i class="lp lp-left"></i>שמאל</button>
+    </div>
+    </div>
+    <div class="vp-title">כיוון המסך</div>
+    <div class="vp-opts" data-pref="rotate">
+      <button data-val="auto"><b class="mi">🔄</b>לפי הטלפון</button>
+      <button data-val="portrait"><b class="mi">📱</b>תמיד לאורך</button>
+      <button data-val="landscape"><b class="mi rot">📱</b>תמיד לרוחב</button>
+    </div>
+    <button id="fsExit" class="hold-btn"><span>יציאה ממסך מלא</span><small>לחיצה ארוכה</small></button>
+  </div>
+
+  <div class="fabs">
+    <button id="fabRotate" class="fab" title="סיבוב מסך" hidden>
+      <svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M3 9a9 9 0 0 1 4-5M21 15a9 9 0 0 1-4 5"/></svg>
+    </button>
+    <button id="fabFollow" class="fab" title="עקוב אחרי האוטובוס" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M12 2l7 19-7-4-7 4z"/></svg>
+    </button>
+    <button id="fabFit" class="fab" title="הצג את כל המסלול">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </div>
+
+  <section id="sheet" class="sheet">
+    <div id="sheetGrab" class="sheet-grab">
+      <div class="handle"></div>
+      <div id="mineCards"></div>
+    </div>
+    <div id="sheetBody" class="sheet-body"></div>
+  </section>
+  <div id="panelEdge" class="panel-edge" title="גררו כדי לשנות רוחב"></div>
+  <button id="panelHide" class="panel-tab" aria-label="הסתרת הרשימה" title="הסתרת הרשימה"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+  <button id="panelShow" class="panel-show" hidden><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>רשימת תחנות</button>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
+  <script src="../data.js?v=13"></script>
+  <script src="../main.js?v=50"></script>
+</body>
+</html>
