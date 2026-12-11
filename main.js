@@ -25,6 +25,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   const STOP_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11 2h2v3h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-5v8h-2v-8H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5zM7 7v5h10V7z"/></svg>`;
   const SEARCH_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20"/></svg>`;
   const BACK_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>`;
+  const BELL_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>`;
   const FOLLOW_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2l7 19-7-4-7 4z"/></svg>`;
   // Top-down bus (front = top), rotated to the road heading like ride-hailing cars.
   const vehSvg = c => `<svg class="veh-sprite" viewBox="0 0 28 60" aria-hidden="true">
@@ -701,7 +702,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   let snap = 1; // grip only, summary, half, full
 
   function snapHeights() {
-    const vh = window.innerHeight;
+    const vh = window.innerHeight - (V2 ? 68 : 0); // V2: the sheet stands above the bottom navigation
     return [36, Math.min(grab.getBoundingClientRect().height + 4, vh * 0.5), vh * 0.5, vh * 0.88];
   }
   function applySheet(h) {
@@ -1715,6 +1716,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     // Long press on an arrival = remind me when to leave for it.
     let lp = null, lpDone = false, lx = 0, ly = 0;
     on(body, "pointerdown", e => {
+      if (V2) return; // V2 shows a visible reminder button instead of a hidden long press
       const li = e.target.closest("[data-j]");
       if (!li) return;
       lpDone = false; lx = e.clientX; ly = e.clientY;
@@ -1726,6 +1728,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     on(body, "contextmenu", e => { if (e.target.closest("[data-j]")) e.preventDefault(); });
     on(body, "click", e => {
       if (lpDone) { lpDone = false; return; }
+      const rb = e.target.closest("[data-remind]");
+      if (rb) { remindFor(v, rb.dataset.remind); toast("נזכיר לכם לצאת לפי האוטובוס הזה"); return; }
       const fb = e.target.closest("[data-f]");
       if (fb) {
         const id = fb.dataset.f;
@@ -1778,7 +1782,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       hero = `<div class="bh${e < 120 ? " is-now" : ""}" data-j="${esc(first.v.trip)}" style="--c:${colorOf(first)}">
         <b class="bh-line">${esc(first.v.line_name)}</b>
         <span class="bh-tx"><small>הבא בתחנה · לכיוון</small><b>${esc(first.v.dest)}</b>${tagHtml(first.fresh ? "live" : "sched")}</span>
-        <span class="bh-eta">${e >= 60 && e < 5400 ? "<small>בעוד</small>" : ""}<b class="bh-num" data-k="${big}">${big}</b>${unit ? `<small>${unit}</small>` : ""}</span></div>`;
+        <span class="bh-eta">${e >= 60 && e < 5400 ? "<small>בעוד</small>" : ""}<b class="bh-num" data-k="${big}">${big}</b>${unit ? `<small>${unit}</small>` : ""}</span>${V2 ? `<button class="v2-remind v2-remind-hero" data-remind="${esc(first.v.trip)}" aria-label="תזכורת לצאת לקו ${esc(first.v.line_name)}">${BELL_SVG}</button>` : ""}</div>`;
     }
     const heroEl = body.querySelector(".bd-hero");
     setHtml(heroEl, hero);
@@ -1810,7 +1814,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       if (rest.length) html += `<div class="arr-head">אחר כך</div><ul class="arr-list">${rest.map(a => `<li data-j="${esc(a.v.trip)}">
           <b class="arr-line" style="--c:${colorOf(a)}">${esc(a.v.line_name)}</b>
           <span class="arr-dest">לכיוון <b>${esc(a.v.dest)}</b></span>
-          <span class="arr-eta">${fmtArr(a.eta)}${a.fresh ? `<i class="live-dot"></i>` : `<em class="tag">לפי לו״ז</em>`}</span></li>`).join("")}</ul>`;
+          <span class="arr-eta">${fmtArr(a.eta)}${a.fresh ? `<i class="live-dot"></i>` : `<em class="tag">לפי לו״ז</em>`}</span>${V2 ? `<button class="v2-remind" data-remind="${esc(a.v.trip)}" aria-label="תזכורת לצאת לקו ${esc(a.v.line_name)}">${BELL_SVG}</button>` : ""}</li>`).join("")}</ul>`;
     }
     setHtml(body.querySelector(".arr"), html);
   }
