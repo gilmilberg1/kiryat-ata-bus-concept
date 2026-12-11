@@ -1,42 +1,73 @@
-/* Design tokens for the V2 preview (english comments by project rule).
+/* Design tokens for the V2 interface.
    Two complete themes share every component; only these variables change.
-   Selected by <html data-uitheme="midnight|clean"> (set from main.js, saved as pref.uiTheme). */
+   Selected by <html data-uitheme="midnight|clean"> (set by applyTheme() in main.js, saved as pref.uiTheme). */
 :root[data-app="v2"] {
-  --v2-radius-card: 20px;
-  --v2-radius-pill: 999px;
-  --v2-touch: 44px;
   --v2-font: "Heebo", system-ui, sans-serif;
-  --v2-nav-h: 68px;
+  --v2-nav-h: 68px;               /* keep in step with snapHeights() in main.js */
+  --v2-touch: 44px;
+  --v2-r-card: 22px;
+  --v2-r-row: 16px;
+  --v2-r-pill: 999px;
+  --v2-page-max: 640px;
+  --v2-gap: 12px;
+  --v2-safe-top: env(safe-area-inset-top, 0px);
+  --v2-safe-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* Theme A: Midnight Transit. Deep navy, turquoise and cyan accents, soft glow. */
 :root[data-app="v2"][data-uitheme="midnight"] {
   --bg: #050d1f;
-  --surface: #0c1a33;
-  --surface-2: #112446;
-  --ink: #eaf6ff;
-  --muted: #8fa7c4;
-  --line: #1c3354;
+  --page-bg: radial-gradient(120% 60% at 100% 0%, rgba(46, 242, 208, .10), transparent 60%),
+             radial-gradient(90% 50% at 0% 100%, rgba(34, 211, 238, .08), transparent 60%), #050d1f;
+  --surface: #0b1a33;
+  --surface-2: #10223f;
+  --surface-3: #142a4d;
+  --card-border: rgba(110, 231, 249, .14);
+  --ink: #eef7ff;
+  --muted: #93a9c6;
+  --line: #1b3152;
   --accent: #2ef2d0;
   --accent-2: #22d3ee;
   --accent-ink: #03221d;
-  --glow: 0 0 24px rgba(46, 242, 208, .35);
-  --v2-shadow: 0 16px 40px -12px rgba(0, 0, 0, .6);
-  --v2-map-bg: #050d1f;
-  --v2-nav-bg: rgba(8, 20, 42, .92);
+  --accent-soft: rgba(46, 242, 208, .12);
+  --hero-bg: linear-gradient(160deg, #0f2a47 0%, #0b1d38 100%);
+  --hero-border: rgba(46, 242, 208, .35);
+  --hero-num: #2ef2d0;
+  --btn-bg: linear-gradient(90deg, #2ef2d0, #22d3ee);
+  --btn-ink: #03221d;
+  --live: #34f5a5;
+  --est: #fbbf24;
+  --glow: 0 0 22px rgba(46, 242, 208, .28);
+  --v2-shadow: 0 18px 40px -18px rgba(0, 0, 0, .7);
+  --nav-bg: rgba(6, 16, 34, .94);
+  --badge-style: outline;
   color-scheme: dark;
 }
+
+/* Theme B: Clean Transit. White and light gray, emerald accents, calm cards. */
 :root[data-app="v2"][data-uitheme="clean"] {
-  --bg: #f4f7f6;
+  --bg: #f3f6f5;
+  --page-bg: #f3f6f5;
   --surface: #ffffff;
-  --surface-2: #eef5f1;
-  --ink: #0f1f17;
-  --muted: #5f7468;
-  --line: #dde7e2;
-  --accent: #10b981;
-  --accent-2: #059669;
+  --surface-2: #f1f6f3;
+  --surface-3: #e8f1ec;
+  --card-border: #e2ebe6;
+  --ink: #0e1f17;
+  --muted: #5c7166;
+  --line: #e2ebe6;
+  --accent: #0f9d63;
+  --accent-2: #0b8a56;
   --accent-ink: #ffffff;
+  --accent-soft: #e5f6ed;
+  --hero-bg: #eaf8f0;
+  --hero-border: #b9e6cc;
+  --hero-num: #0b7a4b;
+  --btn-bg: #0b7a4b;
+  --btn-ink: #ffffff;
+  --live: #0f9d63;
+  --est: #b45309;
   --glow: 0 0 0 transparent;
-  --v2-shadow: 0 10px 30px -14px rgba(15, 31, 23, .22);
-  --v2-map-bg: #f4f7f6;
-  --v2-nav-bg: rgba(255, 255, 255, .96);
+  --v2-shadow: 0 10px 28px -16px rgba(14, 31, 23, .25);
+  --nav-bg: rgba(255, 255, 255, .97);
   color-scheme: light;
 }

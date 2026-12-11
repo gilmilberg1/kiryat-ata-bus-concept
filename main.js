@@ -3,6 +3,9 @@
 
   const DATA = window.KA_DATA;
   const params = new URLSearchParams(location.search);
+  // V2 design (pages with <html data-app="v2">): app-v2.js owns Home, Lines and Favorites; this file keeps the engine
+  // and the Map screen (map + draggable sheet). Pages without the attribute keep the previous interface.
+  const V2 = document.documentElement.dataset.app === "v2";
   const DEMO_T = (() => { const m = /^(\d\d):(\d\d)$/.exec(params.get("t") || ""); return m ? m[1] * 3600 + m[2] * 60 : null; })();
   const DEMO = DEMO_T != null || params.has("demo");
   const SPEEDS = [10, 30, 1];
@@ -532,8 +535,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const t = DEMO ? state.simT : nowIL(), sun = sunTimes(ilToday());
     return t > sun.set + 1200 || t < sun.rise;
   }
-  // V2 preview only (page is /v2/): the chosen design theme decides colours and map style.
-  const V2 = document.documentElement.dataset.app === "v2";
+  // V2 design: the chosen theme decides colours and map style.
   const uiTheme = () => (store.get("pref.uiTheme", "midnight") === "clean" ? "clean" : "midnight");
   function applyTheme() {
     const night = V2 ? uiTheme() === "midnight" : isNight();
@@ -762,7 +764,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       if (fly && !calm.matches) map.flyToBounds(bb, Object.assign(opt, { duration: 0.7 })); else map.fitBounds(bb, opt);
       return;
     }
-    if (v.v === "home" && !state.pickMap && nearLL) { // me and the stops around me
+    if ((v.v === "home" || v.v === "map") && !state.pickMap && nearLL) { // me and the stops around me
       const pts = [nearLL].concat(nearStops(5).map(x => x.st.ll));
       const mp = mapPadding(), opt = { paddingTopLeft: mp.tl, paddingBottomRight: mp.br, maxZoom: 17 };
       if (fly && !calm.matches) map.flyToBounds(L.latLngBounds(pts), Object.assign(opt, { duration: 0.7 })); else map.fitBounds(L.latLngBounds(pts), opt);
@@ -880,14 +882,16 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     if (pushed > 0) { history.back(); return; } // popstate does the rest
     nav.pop(); enterView();
   }
-  addEventListener("popstate", () => {
+  addEventListener("popstate", e => {
+    // V2: only steps that land inside the Map screen belong to this stack; app-v2.js handles the other screens.
+    if (V2 && !(window.KA_V2 && window.KA_V2.tab === "map" && e.state && (e.state.ka || e.state.v2tab === "map"))) return;
     if (pushed > 0) pushed--;
     if (nav.length > 1) { nav.pop(); enterView(); }
   });
   const viewLine = () => { const v = cur(); return v && (v.v === "line" || v.v === "trip") && v.id ? lineById(v.id) : null; };
   const mapLines = () => { const l = viewLine(); return l ? [l.id] : []; };
   const planOpen = () => { const v = cur(); return !!(v && v.v === "trip" && v.plan); };
-  const SNAP = { home: 2, route: 2, go: 2, stop: 2, lines: 3, line: 2, trip: 2 };
+  const SNAP = { home: 2, route: 2, go: 2, stop: 2, lines: 3, line: 2, trip: 2, map: 1 };
 
   function enterView() {
     const v = cur();
@@ -940,12 +944,12 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   function buildStopsLayer() {
     stopsLayer.clearLayers();
     const v = cur();
-    if (v.v !== "home" && v.v !== "stop") return;
+    if (v.v !== "home" && v.v !== "stop" && v.v !== "map") return;
     const big = state.pickMap;
     for (const st of STOPS.values()) {
       if (v.v === "stop" && st.code === v.code) continue;
       if (v.v === "home" && !big && (!nearLL || L.latLng(st.ll).distanceTo(nearLL) > 700)) continue; // only the stops around me
-      L.circleMarker(st.ll, { radius: big ? 8 : 5.5, color: "#334155", weight: big ? 3 : 2, fillColor: "#fff", fillOpacity: v.v === "stop" ? .3 : 1, opacity: v.v === "stop" ? .3 : 1 })
+      L.circleMarker(st.ll, { radius: big ? 8 : v.v === "map" ? 4.5 : 5.5, color: "#334155", weight: big ? 3 : 2, fillColor: "#fff", fillOpacity: v.v === "stop" ? .3 : 1, opacity: v.v === "stop" ? .3 : 1 })
         .bindTooltip(st.name, { direction: "top", className: "stop-label" })
         .on("click", () => openStop(st.code))
         .addTo(stopsLayer);
@@ -989,13 +993,18 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }
 
   // ---------- Opening things ----------
+  // V2: leave the Map screen for another screen, and keep a clean map context for the next visit.
+  function leaveMapTo(tab, opts) {
+    go({ v: "map" }, "reset");
+    if (window.KA_V2) window.KA_V2.show(tab, opts);
+  }
   function openStop(code) {
     code = String(code);
     state.stop = code;
     store.set("stop", code);
     store.set("recentStops", [code].concat(store.get("recentStops", []).filter(c => c !== code)).slice(0, 5));
     const v = cur();
-    go({ v: "stop", code, filter: [] }, !v || v.v === "home" ? "reset" : "push");
+    go({ v: "stop", code, filter: [] }, !v || v.v === "home" ? "reset" : "push"); // from the V2 "map" card: push, so back returns to it
   }
   function openTripFromVisit(code, vis) {
     const r = REF.get(String(vis.line));
@@ -1108,7 +1117,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     rows = []; chips = []; passedToggle = null;
     const v = cur(), line = viewLine();
     root.style.setProperty("--line-c", line ? line.color : "#0f172a");
-    ({ home: buildHome, route: buildRoute, go: buildGo, stop: buildStop, lines: buildLines, line: buildLine, trip: buildTrip })[v.v](v);
+    ({ home: buildHome, route: buildRoute, go: buildGo, stop: buildStop, lines: buildLines, line: buildLine, trip: buildTrip, map: buildMapIdle })[v.v](v);
     if (V2) { v2Icons(heroBox); v2Icons(body); }
     requestAnimationFrame(() => applySheet());
   }
@@ -1147,6 +1156,19 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       if (dep != null && (!best || dep + off < best.at)) best = { line: x.line, at: dep + off, to: x.to };
     }
     return best;
+  }
+  function schedUpcoming(code, t, n = 5) {
+    const st = STOPS.get(code), out = [];
+    if (!st) return out;
+    for (const x of st.serves) {
+      if (x.last) continue;
+      const dir = x.line.dirs[x.dirKey], off = dir.off[x.i];
+      for (const d of dir.departures) {
+        const at = d + off;
+        if (at > t + 60 && at < t + 3 * 3600) out.push({ line: x.line, dirKey: x.dirKey, at, to: x.to });
+      }
+    }
+    return out.sort((a, b) => a.at - b.at).slice(0, n);
   }
   const quietText = (code, t) => {
     const n = schedNext(code, t);
@@ -1373,6 +1395,19 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   }
 
   // ---------- Screen 1: "לאן?" ----------
+  // V2 Map screen with nothing chosen yet: every stop on the map, and a short card that says what to do.
+  function buildMapIdle() {
+    viewHead("מפה", "לחצו על תחנה כדי לראות מה מגיע אליה");
+    const box = document.createElement("div");
+    box.className = "map-idle";
+    box.innerHTML = `<button type="button" class="mi-btn" data-near>${v2Svg("pin")}<span>התחנה הקרובה אליי</span></button>
+      <button type="button" class="mi-btn" data-lines>${v2Svg("bus")}<span>בחירת קו</span></button>`;
+    heroBox.appendChild(box);
+    on(box, "click", e => {
+      if (e.target.closest("[data-near]")) locateMe(false).then(ll => { if (ll) { const n = nearStops(1)[0]; if (n) openStop(n.st.code); } });
+      else if (e.target.closest("[data-lines]") && window.KA_V2) window.KA_V2.show("lines");
+    });
+  }
   function buildHome(v) {
     const pick = v.pickFrom; // choosing where I start from (no location)
     if (nav.length > 1) viewHead(pick ? "מאיפה יוצאים?" : "לאן נוסעים?", "");
@@ -1400,13 +1435,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       const q = input.value.trim();
       if (!q) {
         const p = places();
-        const shortcuts = V2 && !pick ? `<div class="v2-shortcuts">${["home", "work", "star"].map(k => {
-            const i = p.findIndex(x => x.kind === k);
-            const label = k === "home" ? "הבית" : k === "work" ? "העבודה" : "מועדפים";
-            return i >= 0 ? `<button class="v2-sc" data-place="${i}">${v2Svg(k === "home" ? "home" : k === "work" ? "work" : "star")}<b>${label}</b></button>`
-              : `<button class="v2-sc is-empty" data-setplace="${k}">${v2Svg(k === "home" ? "home" : k === "work" ? "work" : "star")}<b>${label}</b><small>להגדיר</small></button>`;
-          }).join("")}</div>` : "";
-        list.innerHTML = shortcuts + (pick ? `<button class="hm-me" data-me>📍 מהמיקום שלי</button>` : "")
+        list.innerHTML = (pick ? `<button class="hm-me" data-me>📍 מהמיקום שלי</button>` : "")
           + (p.length ? `<div class="hm-sec">המקומות שלי</div><div class="pl-row">${p.map((x, k) => `<button class="pl" data-place="${k}"><span class="pl-ic">${PLACE_KINDS[x.kind][0]}</span><b>${esc(placeLabel(x))}</b><small class="pl-next">${x.kind !== "star" ? esc(x.name) : ""}</small></button>`).join("")}</div>` : "")
           + `<div class="hm-sec">מקומות פופולריים</div><div class="pop">${POPULAR.map((x, k) => `<button data-pop="${k}"><span>${x.icon}</span>${esc(x.name)}</button>`).join("")}</div>`
           + (pick ? "" : `<button class="at-stop" data-allines><span class="as-ic">🚌</span><span class="as-tx"><b>קו שלם על המפה</b><small class="as-next">בחרו קו, וראו את המסלול והאוטובוסים</small></span></button><div class="hm-sec">כבר בתחנה?</div><button class="at-stop" data-atstop><span class="as-ic">🚏</span><span class="as-tx"><b>מה מגיע לתחנה הקרובה</b><small class="as-next">${nearLL ? "" : "לחצו כדי למצוא את התחנה הכי קרובה"}</small></span></button>`);
@@ -1440,7 +1469,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     input.addEventListener("input", draw);
     input.addEventListener("focus", () => { if (!isSide() && snap < 3) { snap = 3; applySheet(); } });
     list.addEventListener("click", e => {
-      const el = e.target.closest("[data-place],[data-pop],[data-found],[data-ad],[data-addr],[data-atstop],[data-me],[data-allines],[data-line],[data-setplace]");
+      const el = e.target.closest("[data-place],[data-pop],[data-found],[data-ad],[data-addr],[data-atstop],[data-me],[data-allines],[data-line]");
       if (!el) return;
       const d = el.dataset;
       if (d.line != null) go({ v: "lines", start: d.line });
@@ -1451,7 +1480,6 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       else if (d.ad != null) choose(addr[+d.ad]);
       else if (d.addr != null) searchAddr();
       else if (d.me != null) { const r = nav[nav.length - 2]; r.from = null; back(); }
-      else if (d.setplace != null) { go({ v: "home" }); toast("חפשו את המקום, ואז לחצו עליו כדי לשמור"); }
       else if (d.atstop != null) locateMe(false).then(ll => { if (ll) { const n = nearStops(1)[0]; if (n) openStop(n.st.code); } });
     });
     draw();
@@ -1463,9 +1491,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       const n = nearStops(1)[0];
       if (n) {
         const x = nextShort(n.st.code, now, t);
-        const leaveIn = x.line && !x.sched ? Math.round((x.eta - walkMin(n.d) * 60) / 60) : null; // V2: when to leave, from the live bus and the walk
-        const leaveHtml = V2 && leaveIn != null ? (leaveIn <= 0 ? `<b class="v2-leave is-now">צאו עכשיו</b>` : `<b class="v2-leave">צאו בעוד ${leaveIn} דק׳</b>`) : "";
-        setHtml(el, `${esc(n.st.name)} · ${fmtDist(n.d)}` + (x.line ? ` · <b class="ln-chip" style="--c:${x.color}">${esc(x.line)}</b> ${x.sched ? "ב-" : x.eta >= 60 && x.eta < 5400 ? "בעוד " : ""}${esc(x.when)}` : "") + (leaveHtml ? `<br>${leaveHtml}` : ""));
+        setHtml(el, `${esc(n.st.name)} · ${fmtDist(n.d)}` + (x.line ? ` · <b class="ln-chip" style="--c:${x.color}">${esc(x.line)}</b> ${x.sched ? "ב-" : x.eta >= 60 && x.eta < 5400 ? "בעוד " : ""}${esc(x.when)}` : ""));
       }
     }
     // "leave in" for my places (from where I am)
@@ -1596,7 +1622,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   // ---------- Screen 3: "בדרך" ----------
   function buildGo(v) {
     const head = viewHead(`בדרך אל ${esc(v.to.name)}`, "", `<button class="vh-ib" data-end aria-label="סיום">✕</button>`);
-    head.querySelector("[data-end]").addEventListener("click", () => go({ v: "home" }, "reset"));
+    head.querySelector("[data-end]").addEventListener("click", () => V2 ? leaveMapTo("home") : go({ v: "home" }, "reset"));
     body.innerHTML = `<div class="gs"></div>`;
     on(body, "click", e => {
       if (e.target.closest("[data-next]")) { v.step = Math.min((v.plan || []).length - 1, (v.step || 0) + 1); v.manual = true; renderSlow(); }
@@ -1693,13 +1719,13 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   // Stop: one big answer (the next bus), a 30-minute "radar", then everything else that arrives here.
   function buildStop(v) {
     const st = STOPS.get(v.code);
-    if (!st) { setTimeout(() => go({ v: "home" }, "reset")); return; }
+    if (!st) { setTimeout(() => V2 ? go({ v: "map" }, "reset") : go({ v: "home" }, "reset")); return; }
     const fav = placeOf({ ll: st.ll });
     const os = otherSide(st);
     const head = viewHead(`${fav && fav.kind !== "star" ? `${FAV_KINDS[fav.kind][0]} ` : ""}${esc(st.name)}`, `<b class="vh-side">${esc(stopSide(st))}</b>תחנה ${st.code}`,
       `<span class="vh-btns">${os ? `<button class="vh-ib" data-other aria-label="לצד השני של הכביש" title="לצד השני של הכביש">⇄</button>` : ""}<button class="vh-ib" data-search aria-label="חיפוש" title="חיפוש">${SEARCH_SVG}</button>
       <button class="vh-ib ln-star${fav ? " is-on" : ""}" data-fav aria-label="שמירה בתחנות שלי" title="שמירה בתחנות שלי">${fav ? "★" : "☆"}</button></span>`);
-    head.querySelector("[data-search]").addEventListener("click", () => go({ v: "home" }));
+    head.querySelector("[data-search]").addEventListener("click", () => V2 ? leaveMapTo("home", { search: true }) : go({ v: "home" }));
     if (os) head.querySelector("[data-other]").addEventListener("click", () => {
       toast(`עברנו לצד השני: ${stopSide(os)}`);
       go({ v: "stop", code: os.code, filter: [] }, "replace");
@@ -1728,7 +1754,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       dots.innerHTML = f.map((x, k) => `<i class="${k === fi ? "is-on" : ""}"></i>`).join("") + `<small>החליקו לתחנה השמורה הבאה</small>`;
       heroBox.appendChild(dots);
     }
-    if (!store.get("tipLong", false)) {
+    if (!V2 && !store.get("tipLong", false)) { // V2 has a visible reminder button, so no long-press tip
       const tip = document.createElement("div");
       tip.className = "tip";
       tip.innerHTML = `<span>💡 לחיצה ארוכה על אוטובוס ברשימה = תזכורת מתי לצאת</span><button aria-label="סגירה">✕</button>`;
@@ -1859,54 +1885,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     setHtml(body.querySelector(".arr"), html);
   }
 
-  // V2 line list: searchable cards, both directions on each card, favourites first. Replaces the wheel.
-  function buildLinesV2(v) {
-    viewHead("קווים", "חפשו קו, ובחרו כיוון");
-    const box = document.createElement("div");
-    box.className = "home";
-    box.innerHTML = `<input class="hm-search" type="search" autocomplete="off" placeholder="מספר קו או שם יעד" aria-label="חיפוש קו">`;
-    heroBox.appendChild(box);
-    const input = box.querySelector("input");
-    const favFirst = DATA.lines.filter(l => state.lines.includes(l.id)).concat(DATA.lines.filter(l => !state.lines.includes(l.id)));
-    const fullEnds = l => { const d = l.dirs.to || Object.values(l.dirs)[0]; return `${d.from} ↔ ${d.to}`; };
-    const dirNext = d => { const t = T(); const nx = d.departures.find(x => x > t - 60); return nx != null ? `הבאה ${fmtClock(nx)}` : "אין עוד היום"; };
-    const card = l => {
-      const star = state.lines.includes(l.id);
-      const dirs = Object.entries(l.dirs).map(([k, d]) => `<button class="lc-dir" data-line="${esc(l.id)}" data-dir="${esc(k)}" style="--c:${l.color}">
-          <span class="lc-dir-tx"><small>לכיוון</small>${esc(d.to)}</span><span class="lc-dir-next">${dirNext(d)}</span>${BACK_SVG}</button>`).join("");
-      return `<article class="lc" data-card="${esc(l.id)}" style="--c:${l.color}">
-        <div class="lc-head"><span class="lc-badge">${esc(l.id)}</span><span class="lc-name">${esc(fullEnds(l))}</span>
-          <button class="lc-star${star ? " is-on" : ""}" data-star="${esc(l.id)}" aria-pressed="${star}" aria-label="שמירה בקווים שלי">${star ? "★" : "☆"}</button></div>
-        <div class="lc-dirs">${dirs}</div></article>`;
-    };
-    const list = document.createElement("div");
-    list.className = "lc-list";
-    body.appendChild(list);
-    const draw = () => {
-      const q = input.value.trim().replace(/\s+/g, " ");
-      const hit = l => !q || l.id === q || l.id.startsWith(q) || Object.values(l.dirs).some(d => d.to.includes(q) || d.from.includes(q));
-      const rows = favFirst.filter(hit);
-      list.innerHTML = rows.length ? rows.map(card).join("") : `<div class="lc-empty">לא מצאנו קו כזה. אפשר לחפש לפי מספר קו או שם יעד.</div>`;
-    };
-    list.addEventListener("click", e => {
-      const s = e.target.closest("[data-star]");
-      if (s) {
-        toggleSaved(s.dataset.star);
-        const on = state.lines.includes(s.dataset.star);
-        s.classList.toggle("is-on", on); s.textContent = on ? "★" : "☆"; s.setAttribute("aria-pressed", String(on));
-        return;
-      }
-      const b = e.target.closest("[data-dir]");
-      if (b) go({ v: "line", id: b.dataset.line, dir: b.dataset.dir });
-    });
-    input.addEventListener("input", draw);
-    input.addEventListener("focus", () => { if (!isSide() && snap < 3) { snap = 3; applySheet(); } });
-    draw();
-  }
-
   // Line search: a wheel of lines (with a tick under the finger), or type a number.
   function buildLines(v) {
-    if (V2) return buildLinesV2(v);
     viewHead("בחירת קו", "מסובבים את הגלגל, או מקלידים מספר");
     const box = document.createElement("div");
     box.className = "home";
@@ -2335,7 +2315,13 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
 
   // ---------- Stop boards from the relay ----------
   let boardBusy = false;
+  const v2Codes = new Set(); // set by app-v2.js: the station shown on the Home screen
   function boardCodes() {
+    const codes = viewBoardCodes();
+    if (V2) v2Codes.forEach(c => { if (!codes.includes(c)) codes.push(c); });
+    return codes.slice(0, 16);
+  }
+  function viewBoardCodes() {
     const v = cur();
     if (!v) return [];
     if (v.v === "stop" || v.v === "trip") return v.code ? [v.code] : [];
@@ -2439,6 +2425,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
 
   // ---------- Rendering ----------
   function renderSlow() {
+    if (V2 && window.KA_V2) window.KA_V2.tick();
     const t = T(), v = cur();
     if (!v || v !== builtFor) return;
     decisions = new Map(mapLines().map(id => [id, focusFor(lineById(id), t)]));
@@ -2764,7 +2751,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     applySheet();
     fitVisible(true);
   }
-  if (isInstalled) {
+  if (V2) finishSplash();
+  else if (isInstalled) {
     splash.querySelector(".sp-go").hidden = true;
     setTimeout(finishSplash, Math.max(0, 3000 - performance.now()));
   } else {
@@ -2774,7 +2762,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     }, { once: true });
   }
   const onFsChange = () => {
-    fsPill.hidden = isFs() || leavingOnPurpose || !fsSupported || isInstalled || document.body.contains(splash);
+    fsPill.hidden = V2 || isFs() || leavingOnPurpose || !fsSupported || isInstalled || document.body.contains(splash);
+    syncFsToggle();
     if (!isFs()) leavingOnPurpose = false;
     setTimeout(() => { map.invalidateSize(); applySheet(); }, 200);
   };
@@ -2782,8 +2771,23 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   document.addEventListener("webkitfullscreenchange", onFsChange);
   fsPill.addEventListener("click", enterFs);
 
+  // V2 Settings: one plain button to enter or leave full screen.
+  const fsToggle = document.getElementById("fsToggle");
+  function syncFsToggle() {
+    if (!fsToggle) return;
+    fsToggle.hidden = !fsSupported || isInstalled;
+    fsToggle.querySelector("span").textContent = isFs() ? "יציאה ממסך מלא" : "מסך מלא";
+  }
+  if (fsToggle) {
+    fsToggle.addEventListener("click", e => {
+      e.stopPropagation();
+      if (isFs()) { const exit = document.exitFullscreen || document.webkitExitFullscreen; if (exit) exit.call(document); }
+      else enterFs();
+    });
+    syncFsToggle();
+  }
   const holdBtn = document.getElementById("fsExit");
-  holdBtn.hidden = !fsSupported || isInstalled;
+  holdBtn.hidden = V2 || !fsSupported || isInstalled;
   let holdTimer = null;
   const holdStart = e => {
     e.preventDefault();
@@ -2858,22 +2862,6 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     requestAnimationFrame(tick);
   }
 
-  // V2 bottom navigation: four destinations. Each one resets the screen stack to its home view.
-  if (V2) {
-    const navBtns = [...document.querySelectorAll(".v2-nav [data-nav]")];
-    const setNav = name => navBtns.forEach(b => b.classList.toggle("is-on", b.dataset.nav === name));
-    navBtns.forEach(b => b.addEventListener("click", () => {
-      const name = b.dataset.nav;
-      setNav(name);
-      if (name === "lines") go({ v: "lines" }, "reset");
-      else {
-        go({ v: "home" }, "reset");
-        if (name === "fav") setTimeout(() => { const sec = body.querySelector(".v2-shortcuts") || body.querySelector(".hm-body"); if (sec) sec.scrollIntoView({ block: "start", behavior: "smooth" }); }, 250);
-      }
-    }));
-    setNav("home");
-  }
-
   updateZoomClasses();
   applyTheme();
   setInterval(applyTheme, 60000);
@@ -2892,7 +2880,8 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       const l = lineById(state.primary), m = l && state.mine[`${l.id}|${state.dir}`];
       if (m != null) code = String(m);
     }
-    if (true) nav.push({ v: "home" }); // the app starts with "לאן נוסעים?"
+    if (V2) nav.push({ v: "map" }); // V2: the Map screen waits on its idle card; app-v2.js shows Home first
+    else if (true) nav.push({ v: "home" }); // the app starts with "לאן נוסעים?"
     else if (code != null && STOPS.has(String(code))) {
       state.stop = String(code); store.set("stop", state.stop);
       nav.push({ v: "stop", code: state.stop, filter: [] });
@@ -2900,6 +2889,58 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   })();
   enterView();
   booted = true;
+  if (V2) {
+    // Read-mostly API for app-v2.js. Everything below is the engine's own logic; the shell only draws it.
+    window.KA_CORE = {
+      DATA, STOPS, PLACE_KINDS, POPULAR, state, store,
+      lineById, esc, T, fmtClock, mins, fmtArr, fmtDist, walkMin, stopSide, visitColor, toast, v2Svg,
+      near: () => nearLL, locateMe, nearStops,
+      arrivalsAt, schedUpcoming, board: code => stopCache.get(String(code)) || null,
+      watchStops(codes) {
+        const want = [...new Set(codes.map(String))].filter(c => STOPS.has(c));
+        const same = want.length === v2Codes.size && want.every(c => v2Codes.has(c));
+        if (same) return;
+        v2Codes.clear(); want.forEach(c => v2Codes.add(c));
+        pollBoard(true);
+      },
+      places, placeLabel, savePlace, findAddress,
+      favStops: favs, setFavStop: setFav,
+      toggleLine: toggleSaved,
+      remind(code, journey) {
+        const a = (arrivalsAt(code) || []).find(x => x.v.trip === journey);
+        if (!a) return false;
+        const r = REF.get(String(a.v.line));
+        setAlertFor({ id: r ? r.line.id : null, dir: r ? r.dirKey : null, ref: String(a.v.line), code: String(code), name: a.v.line_name });
+        return true;
+      },
+      reminder: () => (alertsOn() ? store.get("alertFor", null) : null),
+      // Map screen entry points: each starts a fresh map context, so the Map tab always shows what was asked for.
+      mapIdle: () => { if (!cur() || cur().v !== "map" || nav.length > 1) go({ v: "map" }, "reset"); },
+      mapStop: code => { go({ v: "map" }, "reset"); openStop(String(code)); },
+      mapTrip(code, journey) {
+        go({ v: "map" }, "reset"); openStop(String(code));
+        const a = (arrivalsAt(code) || []).find(x => x.v.trip === journey);
+        if (a) openTripFromVisit(String(code), a.v);
+      },
+      mapLine(id, dir) {
+        go({ v: "line", id, dir }, "reset");
+        // With the location known and no stop chosen on this line yet, start from the nearest stop on it (within 1.5 km),
+        // so the screen can show a countdown right away. The user can still change it.
+        const line = lineById(id);
+        if (!line || mineIdx(line) != null || !nearLL) return;
+        const stops = dirOf(line).stops;
+        let bi = -1, bd = 1500;
+        stops.forEach((st, i) => { if (i === stops.length - 1) return; const d = dist(nearLL, stopLL(st)); if (d < bd) { bd = d; bi = i; } });
+        if (bi >= 0) setMine(line, bi);
+      },
+      mapRoute: to => go({ v: "route", to }, "reset"),
+      mapShown() { map.invalidateSize(); applySheet(); fitVisible(true); },
+      openSettings: () => openSettings(),
+      applyTheme, uiTheme,
+      shabbat: () => shabbatOn,
+    };
+    document.dispatchEvent(new Event("ka-core-ready"));
+  }
   setInterval(() => { if (!document.hidden || alertsOn()) pollGps().then(renderSlow); }, POLL_MS);
   setInterval(() => { if (!document.hidden) pollBoard(); }, 10000);
   setInterval(checkAlerts, 5000);

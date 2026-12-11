@@ -16,8 +16,8 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <link rel="stylesheet" href="./styles.css?v=40">
-  <link rel="stylesheet" href="./css/tokens.css?v=3">
-  <link rel="stylesheet" href="./css/v2.css?v=7">
+  <link rel="stylesheet" href="./css/tokens.css?v=4">
+  <link rel="stylesheet" href="./css/v2.css?v=10">
 </head>
 <body>
   <div id="splash" class="splash">
@@ -47,12 +47,6 @@
       <button data-val="midnight"><span class="tp tp-midnight" aria-hidden="true"><i></i><i></i></span><span class="tp-tx"><b>Midnight Transit</b><small>כחול לילה, זוהר טורקיז</small></span></button>
       <button data-val="clean"><span class="tp tp-clean" aria-hidden="true"><i></i><i></i></span><span class="tp-tx"><b>Clean Transit</b><small>לבן נקי, ירוק זמרגד</small></span></button>
     </div>
-    <div class="vp-title v2-hide-theme">צבעים</div>
-    <div class="vp-opts v2-hide-theme" data-pref="theme">
-      <button data-val="auto"><b class="mi">🌗</b>לבד לפי השעה</button>
-      <button data-val="light"><b class="mi">☀️</b>תמיד בהיר</button>
-      <button data-val="dark"><b class="mi">🌙</b>תמיד כהה</button>
-    </div>
     <div class="vp-title">גודל הכתב</div>
     <div class="vp-opts" data-pref="density">
       <button data-val="auto"><b class="dz dz-a">א</b>לבד</button>
@@ -71,11 +65,12 @@
     </div>
     <div class="vp-title">כיוון המסך</div>
     <div class="vp-opts" data-pref="rotate">
-      <button data-val="auto"><b class="mi">🔄</b>לפי הטלפון</button>
-      <button data-val="portrait"><b class="mi">📱</b>תמיד לאורך</button>
-      <button data-val="landscape"><b class="mi rot">📱</b>תמיד לרוחב</button>
+      <button data-val="auto"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 13a8 8 0 0 0 14.6 4.5M5 3v4h4M19 21v-4h-4"/></svg>לפי הטלפון</button>
+      <button data-val="portrait"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/></svg>תמיד לאורך</button>
+      <button data-val="landscape"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2"/></svg>תמיד לרוחב</button>
     </div>
-    <button id="fsExit" class="hold-btn"><span>יציאה ממסך מלא</span><small>לחיצה ארוכה</small></button>
+    <button id="fsToggle" type="button" class="vp-wide-btn"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>מסך מלא</span></button>
+    <button id="fsExit" class="hold-btn" hidden><span>יציאה ממסך מלא</span><small>לחיצה ארוכה</small></button>
   </div>
 
   <div class="fabs">
@@ -101,6 +96,12 @@
   <button id="panelHide" class="panel-tab" aria-label="הסתרת הרשימה" title="הסתרת הרשימה"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
   <button id="panelShow" class="panel-show" hidden><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>רשימת תחנות</button>
 
+  <main class="v2-pages">
+    <section class="v2-page" data-page="home" aria-label="בית"></section>
+    <section class="v2-page" data-page="lines" aria-label="קווים" hidden></section>
+    <section class="v2-page" data-page="fav" aria-label="מועדפים" hidden></section>
+  </main>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -113,6 +114,7 @@
     <button type="button" data-nav="fav" aria-label="מועדפים"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg><span>מועדפים</span></button>
   </nav>
   <script src="./data.js?v=13"></script>
-  <script src="./main.js?v=51"></script>
+  <script src="./main.js?v=53"></script>
+  <script src="./app-v2.js?v=2"></script>
 </body>
 </html>
