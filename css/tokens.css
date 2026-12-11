@@ -1,0 +1,42 @@
+/* Design tokens for the V2 preview (english comments by project rule).
+   Two complete themes share every component; only these variables change.
+   Selected by <html data-uitheme="midnight|clean"> (set from main.js, saved as pref.uiTheme). */
+:root[data-app="v2"] {
+  --v2-radius-card: 20px;
+  --v2-radius-pill: 999px;
+  --v2-touch: 44px;
+  --v2-font: "Heebo", system-ui, sans-serif;
+  --v2-nav-h: 68px;
+}
+:root[data-app="v2"][data-uitheme="midnight"] {
+  --bg: #050d1f;
+  --surface: #0c1a33;
+  --surface-2: #112446;
+  --ink: #eaf6ff;
+  --muted: #8fa7c4;
+  --line: #1c3354;
+  --accent: #2ef2d0;
+  --accent-2: #22d3ee;
+  --accent-ink: #03221d;
+  --glow: 0 0 24px rgba(46, 242, 208, .35);
+  --v2-shadow: 0 16px 40px -12px rgba(0, 0, 0, .6);
+  --v2-map-bg: #050d1f;
+  --v2-nav-bg: rgba(8, 20, 42, .92);
+  color-scheme: dark;
+}
+:root[data-app="v2"][data-uitheme="clean"] {
+  --bg: #f4f7f6;
+  --surface: #ffffff;
+  --surface-2: #eef5f1;
+  --ink: #0f1f17;
+  --muted: #5f7468;
+  --line: #dde7e2;
+  --accent: #10b981;
+  --accent-2: #059669;
+  --accent-ink: #ffffff;
+  --glow: 0 0 0 transparent;
+  --v2-shadow: 0 10px 30px -14px rgba(15, 31, 23, .22);
+  --v2-map-bg: #f4f7f6;
+  --v2-nav-bg: rgba(255, 255, 255, .96);
+  color-scheme: light;
+}

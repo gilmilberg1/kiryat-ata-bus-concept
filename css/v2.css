@@ -1,0 +1,54 @@
+/* V2 components. Uses only tokens from css/tokens.css so both themes share one layout. */
+html[data-app="v2"] body { font-family: var(--v2-font); background: var(--bg); color: var(--ink); }
+html[data-app="v2"] .v2-hide-theme { display: none; }
+
+/* Bottom navigation: four destinations, safe-area aware, touch targets >= 44px. */
+html[data-app="v2"] .v2-nav {
+  position: fixed; z-index: 650; inset-inline: 0; bottom: 0;
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  height: calc(var(--v2-nav-h) + env(safe-area-inset-bottom));
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  background: var(--v2-nav-bg); border-top: 1px solid var(--line);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+html[data-app="v2"] .v2-nav button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-height: var(--v2-touch); border: 0; border-radius: 14px; background: transparent; color: var(--muted);
+  font: 700 12px/1 var(--v2-font); cursor: pointer;
+}
+html[data-app="v2"] .v2-nav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+html[data-app="v2"] .v2-nav button.is-on { color: var(--accent); }
+html[data-app="v2"] .v2-nav button.is-on svg { filter: drop-shadow(var(--glow)); }
+
+/* Settings: theme previews. */
+html[data-app="v2"] .vp-themes button { display: flex; align-items: center; gap: 12px; min-height: 64px; }
+html[data-app="v2"] .vp-themes .tp-tx { display: flex; flex-direction: column; align-items: flex-start; text-align: start; }
+html[data-app="v2"] .vp-themes small { font: 500 12px/1.3 var(--v2-font); color: var(--muted); }
+.tp { display: inline-flex; width: 46px; height: 46px; border-radius: 12px; overflow: hidden; flex: 0 0 auto; position: relative; }
+.tp i { flex: 1; display: block; }
+.tp-midnight { background: #050d1f; box-shadow: inset 0 0 0 1px #1c3354; }
+.tp-midnight i:first-child { background: #0c1a33; } .tp-midnight i:last-child { background: #2ef2d0; }
+.tp-clean { background: #f4f7f6; box-shadow: inset 0 0 0 1px #dde7e2; }
+.tp-clean i:first-child { background: #ffffff; } .tp-clean i:last-child { background: #10b981; }
+
+/* Line cards (replace the number wheel). */
+.lc-list { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 calc(var(--v2-nav-h) + 16px); }
+.lc { background: var(--surface); border: 1px solid var(--line); border-radius: var(--v2-radius-card); box-shadow: var(--v2-shadow); padding: 12px; }
+.lc-head { display: flex; align-items: center; gap: 10px; }
+.lc-badge { flex: 0 0 auto; min-width: 52px; height: 44px; padding: 0 10px; border-radius: 12px; display: grid; place-items: center;
+  background: var(--c); color: #fff; font: 800 20px/1 var(--v2-font); font-variant-numeric: tabular-nums; }
+.lc-name { flex: 1; min-width: 0; font: 600 14px/1.35 var(--v2-font); color: var(--muted); }
+.lc-star { flex: 0 0 auto; width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--surface-2); color: var(--muted); font-size: 20px; cursor: pointer; }
+.lc-star.is-on { color: #f5b301; }
+.lc-dirs { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.lc-dir { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink); font: 700 15px/1.3 var(--v2-font); text-align: start; cursor: pointer; }
+.lc-dir-tx { flex: 1; min-width: 0; white-space: normal; }
+.lc-dir-tx small { display: block; font: 500 12px/1.2 var(--v2-font); color: var(--muted); }
+.lc-dir-next { flex: 0 0 auto; font: 700 13px/1.2 var(--v2-font); color: var(--accent-2); white-space: nowrap; }
+.lc-dir svg { flex: 0 0 auto; width: 18px; height: 18px; color: var(--muted); }
+.lc-empty { padding: 18px; text-align: center; color: var(--muted); font: 600 14px/1.5 var(--v2-font); }
+
+/* Focus and motion. */
+html[data-app="v2"] :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { html[data-app="v2"] * { transition: none !important; animation: none !important; } }

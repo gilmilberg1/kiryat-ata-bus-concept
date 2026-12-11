@@ -501,8 +501,12 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const t = DEMO ? state.simT : nowIL(), sun = sunTimes(ilToday());
     return t > sun.set + 1200 || t < sun.rise;
   }
+  // V2 preview only (page is /v2/): the chosen design theme decides colours and map style.
+  const V2 = document.documentElement.dataset.app === "v2";
+  const uiTheme = () => (store.get("pref.uiTheme", "midnight") === "clean" ? "clean" : "midnight");
   function applyTheme() {
-    const night = isNight();
+    const night = V2 ? uiTheme() === "midnight" : isNight();
+    if (V2) document.documentElement.dataset.uitheme = uiTheme();
     document.documentElement.classList.toggle("night", night);
     if (metaTheme) metaTheme.content = night ? "#0b1120" : "#03132d";
     const want = night ? STYLE_NIGHT : STYLE_DAY;
@@ -1811,8 +1815,54 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     setHtml(body.querySelector(".arr"), html);
   }
 
+  // V2 line list: searchable cards, both directions on each card, favourites first. Replaces the wheel.
+  function buildLinesV2(v) {
+    viewHead("קווים", "חפשו קו, ובחרו כיוון");
+    const box = document.createElement("div");
+    box.className = "home";
+    box.innerHTML = `<input class="hm-search" type="search" autocomplete="off" placeholder="מספר קו או שם יעד" aria-label="חיפוש קו">`;
+    heroBox.appendChild(box);
+    const input = box.querySelector("input");
+    const favFirst = DATA.lines.filter(l => state.lines.includes(l.id)).concat(DATA.lines.filter(l => !state.lines.includes(l.id)));
+    const fullEnds = l => { const d = l.dirs.to || Object.values(l.dirs)[0]; return `${d.from} ↔ ${d.to}`; };
+    const dirNext = d => { const t = T(); const nx = d.departures.find(x => x > t - 60); return nx != null ? `הבאה ${fmtClock(nx)}` : "אין עוד היום"; };
+    const card = l => {
+      const star = state.lines.includes(l.id);
+      const dirs = Object.entries(l.dirs).map(([k, d]) => `<button class="lc-dir" data-line="${esc(l.id)}" data-dir="${esc(k)}" style="--c:${l.color}">
+          <span class="lc-dir-tx"><small>לכיוון</small>${esc(d.to)}</span><span class="lc-dir-next">${dirNext(d)}</span>${BACK_SVG}</button>`).join("");
+      return `<article class="lc" data-card="${esc(l.id)}" style="--c:${l.color}">
+        <div class="lc-head"><span class="lc-badge">${esc(l.id)}</span><span class="lc-name">${esc(fullEnds(l))}</span>
+          <button class="lc-star${star ? " is-on" : ""}" data-star="${esc(l.id)}" aria-pressed="${star}" aria-label="שמירה בקווים שלי">${star ? "★" : "☆"}</button></div>
+        <div class="lc-dirs">${dirs}</div></article>`;
+    };
+    const list = document.createElement("div");
+    list.className = "lc-list";
+    body.appendChild(list);
+    const draw = () => {
+      const q = input.value.trim().replace(/\s+/g, " ");
+      const hit = l => !q || l.id === q || l.id.startsWith(q) || Object.values(l.dirs).some(d => d.to.includes(q) || d.from.includes(q));
+      const rows = favFirst.filter(hit);
+      list.innerHTML = rows.length ? rows.map(card).join("") : `<div class="lc-empty">לא מצאנו קו כזה. אפשר לחפש לפי מספר קו או שם יעד.</div>`;
+    };
+    list.addEventListener("click", e => {
+      const s = e.target.closest("[data-star]");
+      if (s) {
+        toggleSaved(s.dataset.star);
+        const on = state.lines.includes(s.dataset.star);
+        s.classList.toggle("is-on", on); s.textContent = on ? "★" : "☆"; s.setAttribute("aria-pressed", String(on));
+        return;
+      }
+      const b = e.target.closest("[data-dir]");
+      if (b) go({ v: "line", id: b.dataset.line, dir: b.dataset.dir });
+    });
+    input.addEventListener("input", draw);
+    input.addEventListener("focus", () => { if (!isSide() && snap < 3) { snap = 3; applySheet(); } });
+    draw();
+  }
+
   // Line search: a wheel of lines (with a tick under the finger), or type a number.
   function buildLines(v) {
+    if (V2) return buildLinesV2(v);
     viewHead("בחירת קו", "מסובבים את הגלגל, או מקלידים מספר");
     const box = document.createElement("div");
     box.className = "home";
@@ -2623,6 +2673,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const key = b.closest(".vp-opts").dataset.pref, val = b.dataset.val;
     if (key === "rotate") { setRotation(val); syncViewPop(); return; }
     if (key === "theme") { store.set("pref.theme", val); syncViewPop(); applyTheme(); return; }
+    if (key === "uiTheme") { store.set("pref.uiTheme", val); syncViewPop(); applyTheme(); return; }
     store.set("pref." + key, val);
     syncViewPop();
     if (key === "layout") relayout();
@@ -2761,6 +2812,19 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     slowAcc += dt;
     if (slowAcc > 0.25) { slowAcc = 0; renderSlow(); }
     requestAnimationFrame(tick);
+  }
+
+  // V2 bottom navigation: four destinations. Each one resets the screen stack to its home view.
+  if (V2) {
+    const navBtns = [...document.querySelectorAll(".v2-nav [data-nav]")];
+    const setNav = name => navBtns.forEach(b => b.classList.toggle("is-on", b.dataset.nav === name));
+    navBtns.forEach(b => b.addEventListener("click", () => {
+      const name = b.dataset.nav;
+      setNav(name);
+      if (name === "lines") go({ v: "lines" }, "reset");
+      else go({ v: "home" }, "reset");
+    }));
+    setNav("home");
   }
 
   updateZoomClasses();
