@@ -62,3 +62,19 @@ html[data-app="v2"] .bh-tx b, html[data-app="v2"] .arr-dest b { white-space: nor
 
 /* The bottom sheet sits above the navigation bar, so its content is never hidden behind it. */
 html[data-app="v2"] .sheet { bottom: calc(var(--v2-nav-h) + env(safe-area-inset-bottom)); height: calc(88dvh - var(--v2-nav-h)); }
+
+/* Icons: one SVG style for every V2 screen (replaces the emoji). */
+html[data-app="v2"] .v2-ic { width: 20px; height: 20px; flex: 0 0 auto; vertical-align: -4px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; color: var(--accent-2); }
+
+/* Home: quick access to home, work and favourites. */
+html[data-app="v2"] .v2-shortcuts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 6px 0 14px; }
+html[data-app="v2"] .v2-sc { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 64px; padding: 8px;
+  border: 1px solid var(--line); border-radius: var(--v2-radius-card); background: var(--surface); color: var(--ink); box-shadow: var(--v2-shadow); cursor: pointer; font: 700 13px/1.2 var(--v2-font); }
+html[data-app="v2"] .v2-sc .v2-ic { width: 22px; height: 22px; }
+html[data-app="v2"] .v2-sc.is-empty { border-style: dashed; color: var(--muted); }
+html[data-app="v2"] .v2-sc small { font: 500 11px/1.2 var(--v2-font); color: var(--muted); }
+
+/* Trip screen: a clear arrival countdown. */
+html[data-app="v2"] .tc-arrive, html[data-app="v2"] .bh-num { font-variant-numeric: tabular-nums; }
+html[data-app="v2"] .v2-leave { display: inline-block; margin-top: 4px; padding: 4px 10px; border-radius: var(--v2-radius-pill); background: var(--accent); color: var(--accent-ink); font: 800 13px/1.2 var(--v2-font); }
+html[data-app="v2"] .v2-leave.is-now { background: #f59e0b; color: #1c1100; }

@@ -25,6 +25,36 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
   const STOP_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11 2h2v3h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-5v8h-2v-8H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5zM7 7v5h10V7z"/></svg>`;
   const SEARCH_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20"/></svg>`;
   const BACK_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>`;
+  // V2 icon set: emoji in the data are swapped for these SVG icons on V2 screens only.
+  const V2_ICON_PATHS = {
+    bag: '<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2"/>',
+    bus: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8 21l2-4M16 21l-2-4"/>',
+    train: '<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 11h12M9 21l2-4M15 21l-2-4"/>',
+    home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+    work: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2"/>',
+    star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
+    health: '<path d="M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6z"/>',
+    sofa: '<path d="M4 11V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3M3 11h18v6H3zM5 17v3M19 17v3"/>',
+    pin: '<path d="M12 21s-6-5.4-6-11a6 6 0 0 1 12 0c0 5.6-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
+    moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  };
+  const V2_EMOJI = { "🛍️": "bag", "🛍": "bag", "🚌": "bus", "🚍": "bus", "🚆": "train", "🚊": "train", "🏠": "home", "💼": "work", "⭐": "star", "🏥": "health", "🛋️": "sofa", "🛋": "sofa", "🚏": "pin", "📍": "pin", "☀️": "sun", "☀": "sun", "🌙": "moon" };
+  const v2Svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true" class="v2-ic">${V2_ICON_PATHS[name]}</svg>`;
+  // Walk the text of a V2 screen and swap known emoji for SVG icons (text nodes only; data is untouched).
+  function v2Icons(root) {
+    if (!V2 || !root) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+    const re = new RegExp(Object.keys(V2_EMOJI).map(e => e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+    nodes.forEach(n => {
+      if (!re.test(n.data)) return;
+      re.lastIndex = 0;
+      const span = document.createElement("span");
+      span.innerHTML = n.data.replace(re, m => v2Svg(V2_EMOJI[m]));
+      n.replaceWith(...span.childNodes);
+    });
+  }
   const BELL_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>`;
   const FOLLOW_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2l7 19-7-4-7 4z"/></svg>`;
   // Top-down bus (front = top), rotated to the road heading like ride-hailing cars.
@@ -1079,6 +1109,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     const v = cur(), line = viewLine();
     root.style.setProperty("--line-c", line ? line.color : "#0f172a");
     ({ home: buildHome, route: buildRoute, go: buildGo, stop: buildStop, lines: buildLines, line: buildLine, trip: buildTrip })[v.v](v);
+    if (V2) { v2Icons(heroBox); v2Icons(body); }
     requestAnimationFrame(() => applySheet());
   }
   function viewHead(title, sub, end = "") {
@@ -1369,7 +1400,13 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       const q = input.value.trim();
       if (!q) {
         const p = places();
-        list.innerHTML = (pick ? `<button class="hm-me" data-me>📍 מהמיקום שלי</button>` : "")
+        const shortcuts = V2 && !pick ? `<div class="v2-shortcuts">${["home", "work", "star"].map(k => {
+            const i = p.findIndex(x => x.kind === k);
+            const label = k === "home" ? "הבית" : k === "work" ? "העבודה" : "מועדפים";
+            return i >= 0 ? `<button class="v2-sc" data-place="${i}">${v2Svg(k === "home" ? "home" : k === "work" ? "work" : "star")}<b>${label}</b></button>`
+              : `<button class="v2-sc is-empty" data-setplace="${k}">${v2Svg(k === "home" ? "home" : k === "work" ? "work" : "star")}<b>${label}</b><small>להגדיר</small></button>`;
+          }).join("")}</div>` : "";
+        list.innerHTML = shortcuts + (pick ? `<button class="hm-me" data-me>📍 מהמיקום שלי</button>` : "")
           + (p.length ? `<div class="hm-sec">המקומות שלי</div><div class="pl-row">${p.map((x, k) => `<button class="pl" data-place="${k}"><span class="pl-ic">${PLACE_KINDS[x.kind][0]}</span><b>${esc(placeLabel(x))}</b><small class="pl-next">${x.kind !== "star" ? esc(x.name) : ""}</small></button>`).join("")}</div>` : "")
           + `<div class="hm-sec">מקומות פופולריים</div><div class="pop">${POPULAR.map((x, k) => `<button data-pop="${k}"><span>${x.icon}</span>${esc(x.name)}</button>`).join("")}</div>`
           + (pick ? "" : `<button class="at-stop" data-allines><span class="as-ic">🚌</span><span class="as-tx"><b>קו שלם על המפה</b><small class="as-next">בחרו קו, וראו את המסלול והאוטובוסים</small></span></button><div class="hm-sec">כבר בתחנה?</div><button class="at-stop" data-atstop><span class="as-ic">🚏</span><span class="as-tx"><b>מה מגיע לתחנה הקרובה</b><small class="as-next">${nearLL ? "" : "לחצו כדי למצוא את התחנה הכי קרובה"}</small></span></button>`);
@@ -1403,7 +1440,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
     input.addEventListener("input", draw);
     input.addEventListener("focus", () => { if (!isSide() && snap < 3) { snap = 3; applySheet(); } });
     list.addEventListener("click", e => {
-      const el = e.target.closest("[data-place],[data-pop],[data-found],[data-ad],[data-addr],[data-atstop],[data-me],[data-allines],[data-line]");
+      const el = e.target.closest("[data-place],[data-pop],[data-found],[data-ad],[data-addr],[data-atstop],[data-me],[data-allines],[data-line],[data-setplace]");
       if (!el) return;
       const d = el.dataset;
       if (d.line != null) go({ v: "lines", start: d.line });
@@ -1414,6 +1451,7 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       else if (d.ad != null) choose(addr[+d.ad]);
       else if (d.addr != null) searchAddr();
       else if (d.me != null) { const r = nav[nav.length - 2]; r.from = null; back(); }
+      else if (d.setplace != null) { go({ v: "home" }); toast("חפשו את המקום, ואז לחצו עליו כדי לשמור"); }
       else if (d.atstop != null) locateMe(false).then(ll => { if (ll) { const n = nearStops(1)[0]; if (n) openStop(n.st.code); } });
     });
     draw();
@@ -1425,7 +1463,9 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       const n = nearStops(1)[0];
       if (n) {
         const x = nextShort(n.st.code, now, t);
-        setHtml(el, `${esc(n.st.name)} · ${fmtDist(n.d)}` + (x.line ? ` · <b class="ln-chip" style="--c:${x.color}">${esc(x.line)}</b> ${x.sched ? "ב-" : x.eta >= 60 && x.eta < 5400 ? "בעוד " : ""}${esc(x.when)}` : ""));
+        const leaveIn = x.line && !x.sched ? Math.round((x.eta - walkMin(n.d) * 60) / 60) : null; // V2: when to leave, from the live bus and the walk
+        const leaveHtml = V2 && leaveIn != null ? (leaveIn <= 0 ? `<b class="v2-leave is-now">צאו עכשיו</b>` : `<b class="v2-leave">צאו בעוד ${leaveIn} דק׳</b>`) : "";
+        setHtml(el, `${esc(n.st.name)} · ${fmtDist(n.d)}` + (x.line ? ` · <b class="ln-chip" style="--c:${x.color}">${esc(x.line)}</b> ${x.sched ? "ב-" : x.eta >= 60 && x.eta < 5400 ? "בעוד " : ""}${esc(x.when)}` : "") + (leaveHtml ? `<br>${leaveHtml}` : ""));
       }
     }
     // "leave in" for my places (from where I am)
@@ -2826,7 +2866,10 @@ const GPS_FRESH = 240, GPS_STALE = 720; // seconds: LIVE only if the fix is this
       const name = b.dataset.nav;
       setNav(name);
       if (name === "lines") go({ v: "lines" }, "reset");
-      else go({ v: "home" }, "reset");
+      else {
+        go({ v: "home" }, "reset");
+        if (name === "fav") setTimeout(() => { const sec = body.querySelector(".v2-shortcuts") || body.querySelector(".hm-body"); if (sec) sec.scrollIntoView({ block: "start", behavior: "smooth" }); }, 250);
+      }
     }));
     setNav("home");
   }
